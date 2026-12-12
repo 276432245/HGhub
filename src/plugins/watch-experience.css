@@ -49,6 +49,9 @@
 .mode-full .desktop-controls{padding:36px 28px 18px;color:#fff}
 .hg-player-times{display:flex;justify-content:space-between;font-size:12px;color:#fffa;font-variant-numeric:tabular-nums}
 .hg-player-times>span:first-child{color:#fff}
+/* 移动端控件是横向 flex，时间行需要独占一整行并允许换行。 */
+.hg-mobile-controls{flex-wrap:wrap}
+.hg-player-times.is-mobile{width:100%;flex:0 0 100%;margin-bottom:2px;font-size:11.5px}
 .mode-full .desktop-seek{height:32px}
 .mode-full .desktop-control-row{gap:8px}
 .mode-full .player-volume{order:0}
