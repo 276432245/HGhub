@@ -53,7 +53,7 @@ export default function Feed({media, position, active=true, preparing=false, err
   useEffect(()=>{if(!hint)return;const t=window.setTimeout(()=>setHint(""),2200);return()=>window.clearTimeout(t);},[hint]);
   const [subtitle,setSubtitle]=useState(-1);
   useEffect(()=>setSubtitle(media?.playback.subtitles?.filter(t=>t.format==="vtt").findIndex(t=>t.default)??-1),[playKey]);
-  const [time, setTime] = useState(0);
+  const [playbackTime, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [vsize, setVsize] = useState<{ key: string; w: number; h: number }>();
   const [buffered, setBuffered] = useState(0);
@@ -123,6 +123,7 @@ export default function Feed({media, position, active=true, preparing=false, err
   const scrubTarget = useRef<number | null>(null);
   /** 画面横滑时的高亮时间显示（松手即清）。 */
   const [scrub, setScrub] = useState<{ pct: number; target: number } | null>(null);
+  const time = scrub?.target ?? playbackTime;
   /* 移动端画面适应模式与双指缩放 */
   const [landscapeCoverKey, setLandscapeCoverKey] = useState<string>();
   const [portraitCoverKey, setPortraitCoverKey] = useState<string>();
@@ -206,7 +207,7 @@ export default function Feed({media, position, active=true, preparing=false, err
     setFs(false);
   }, [setClean, setFs, keepPlayingThroughTransition]);
 
-  /* Keep Activity orientation and immersive system bars in step with playback. */
+  /* 横屏视频全屏时请求旋转，系统栏由全屏状态单独控制。 */
   useEffect(() => {
     if (isDesktop || preview || !active || !fs || !isLandscapeVideo) return;
     let live = true;
@@ -216,14 +217,14 @@ export default function Feed({media, position, active=true, preparing=false, err
 
   /* 全屏播放时收起宿主系统栏：竖屏视频也走这条，退出全屏即恢复。 */
   useEffect(() => {
-    if (isDesktop || preview || !active) return;
-    void setMobileImmersive(fs).catch(() => {});
+    if (isDesktop || preview || !active || !fs) return;
+    void setMobileImmersive(true).catch(() => {});
     return () => { void setMobileImmersive(false).catch(() => {}); };
   }, [isDesktop, preview, active, fs]);
 
 
   const go=(delta:number)=>{ if(!active || controlsLocked || panel) return; if(preview) delta>0 ? onNext?.() : onPrevious?.(); else delta>0 ? onNextEpisode?.() : onPreviousEpisode?.(); };
-  const onTimeTick=(t:number)=>{ if(!barScrub.current && gesture.current?.mode!=="scrub")setTime(t); onPosition(t,videoRef.current?.el()?.duration); };
+  const onTimeTick=(t:number)=>{ if(!barScrub.current)setTime(t); onPosition(t,videoRef.current?.el()?.duration); };
   const onDurationTick=(d:number)=>setDuration(d);
   useEffect(()=>{setTime(position);setDuration(0);setErr("");setZoom({scale:1,x:0,y:0,gesturing:false});},[playKey]);
   useEffect(()=>()=>{clearTapTimer();if(activeRef.current){store.setClean(false);store.setFs(false);}},[]);
@@ -412,7 +413,6 @@ export default function Feed({media, position, active=true, preparing=false, err
       scrubTarget.current = target;
       // 拖动时让底部进度条实时跟手，并显示放大的目标时间。
       setBarPct(target / total);
-      setTime(target);
       setScrub({ pct: (target / total) * 100, target });
     }
   };

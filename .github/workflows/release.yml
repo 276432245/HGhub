@@ -384,6 +384,8 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: HGhub ${{ github.ref_name }}
+          prerelease: ${{ github.ref_name == 'v0.0.10' }}
+          make_latest: ${{ github.ref_name == 'v0.0.10' && 'false' || '' }}
           body: |
             ## 初期版本说明
             HGhub 目前处于初期开发阶段，功能和插件接口仍在完善，使用过程中可能遇到问题，欢迎反馈。

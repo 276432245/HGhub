@@ -47,16 +47,12 @@ class OrientationPlugin(private val activity: Activity) : Plugin(activity) {
     }
     activity.runOnUiThread {
       try {
-        val insets = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         if (args.landscape) {
           if (previousOrientation == null) previousOrientation = activity.requestedOrientation
           activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-          insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-          insets.hide(WindowInsetsCompat.Type.systemBars())
         } else if (previousOrientation != null) {
           activity.requestedOrientation = previousOrientation!!
           previousOrientation = null
-          insets.show(WindowInsetsCompat.Type.systemBars())
         }
         invoke.resolve()
       } catch (error: Exception) {
