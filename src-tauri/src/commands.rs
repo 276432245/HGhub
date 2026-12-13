@@ -149,6 +149,34 @@ pub fn set_orientation(landscape: bool) -> Result<(), String> {
     Err("当前平台不支持原生屏幕方向切换".into())
 }
 
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn set_immersive(immersive: bool, plugin: tauri::State<'_, OrientationPlugin>) -> Result<(), String> {
+    plugin.0.run_mobile_plugin_async::<()>("setImmersive", serde_json::json!({"immersive": immersive})).await
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn set_system_bar_color(color: String, plugin: tauri::State<'_, OrientationPlugin>) -> Result<(), String> {
+    plugin.0.run_mobile_plugin_async::<()>("setSystemBarColor", serde_json::json!({"color": color})).await
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub fn set_immersive(immersive: bool) -> Result<(), String> {
+    let _ = immersive;
+    Ok(())
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub fn set_system_bar_color(color: String) -> Result<(), String> {
+    let _ = color;
+    Ok(())
+}
+
 #[tauri::command]
 pub fn app_boot() -> Value {
     json!({"strict_security":crate::network_policy::strict_security()})

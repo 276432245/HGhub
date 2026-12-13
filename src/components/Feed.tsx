@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { setMobileOrientation } from "../orientation";
+import { setMobileImmersive } from "../systemBars";
 import { isMobile, platform } from "../environment";
 import { fmtTime } from "../format";
 import { useStore } from "../store";
@@ -212,6 +213,13 @@ export default function Feed({media, position, active=true, preparing=false, err
     void setMobileOrientation(true).catch(() => { if (live) setHint("无法切换屏幕方向，请重试"); });
     return () => { live = false; void setMobileOrientation(false).catch(() => {}); };
   }, [isDesktop, preview, active, fs, isLandscapeVideo]);
+
+  /* 全屏播放时收起宿主系统栏：竖屏视频也走这条，退出全屏即恢复。 */
+  useEffect(() => {
+    if (isDesktop || preview || !active) return;
+    void setMobileImmersive(fs).catch(() => {});
+    return () => { void setMobileImmersive(false).catch(() => {}); };
+  }, [isDesktop, preview, active, fs]);
 
 
   const go=(delta:number)=>{ if(!active || controlsLocked || panel) return; if(preview) delta>0 ? onNext?.() : onPrevious?.(); else delta>0 ? onNextEpisode?.() : onPreviousEpisode?.(); };

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { platform } from "./environment";
+import { setSystemBarColor } from "./systemBars";
 import type { SourceStart } from "./plugins/sourceMatching";
 export type Tab = "home" | "category" | "search" | "profile";
 export type Theme = "dark" | "light";
@@ -31,6 +32,8 @@ function useApplication() {
   const [error, setError] = useState("");
   useEffect(() => {
     document.documentElement.classList.toggle("theme-light", theme === "light"); document.documentElement.style.colorScheme = theme;
+    // 安卓宿主的状态栏留白由原生绘制，深/浅色要显式同步过去。
+    void setSystemBarColor(getComputedStyle(document.documentElement).getPropertyValue("--p-canvas").trim()).catch(() => {});
   }, [theme]);
   useEffect(() => {
     try { localStorage.setItem("hpp.theme", JSON.stringify(themePref)); localStorage.setItem("hpp.startMuted", JSON.stringify(muteOnStartup)); localStorage.setItem("hpp.volume", JSON.stringify(volume)); } catch { setError("无法保存应用偏好"); }
