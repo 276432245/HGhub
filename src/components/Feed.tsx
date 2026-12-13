@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { setMobileOrientation } from "../orientation";
-import { isMobile } from "../environment";
+import { isMobile, platform } from "../environment";
 import { fmtTime } from "../format";
 import { useStore } from "../store";
 import { PlaybackWindowActions } from "./DesktopChrome";
@@ -697,6 +697,14 @@ export default function Feed({media, position, active=true, preparing=false, err
                           top: vpLandscape ? 14 : "calc(var(--sat, 0px) + 8px)",
                           left: vpLandscape ? "max(16px, env(safe-area-inset-left, 0px))" : 16,
                         }}>
+                        {/* iOS 强制横屏后右侧控制栏贴着刘海，左上角保留一个退出入口；Android 已有右侧同名按钮。 */}
+                        {platform === "ios" && (
+                          <button onClick={exitFs} aria-label="退出全屏"
+                            className="hg-chip-strong h-9 px-3 rounded-full backdrop-blur-md flex items-center gap-1 text-[12px] font-semibold pressable elev-1">
+                            <IBack size={18} />
+                            <span>退出全屏</span>
+                          </button>
+                        )}
                         {(canToggleFit || zoomed) && (
                           <button
                             type="button"
