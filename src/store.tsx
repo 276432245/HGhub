@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { platform } from "./environment";
-import { setSystemBarColor } from "./systemBars";
+import { setMobileImmersive, setSystemBarColor } from "./systemBars";
 import type { SourceStart } from "./plugins/sourceMatching";
 export type Tab = "home" | "category" | "search" | "profile";
 export type Theme = "dark" | "light";
@@ -28,6 +28,13 @@ function useApplication() {
   const [watching, setWatching] = useState(false);
   const [muted, setMuted] = useState(muteOnStartup);
   const [theater, setTheater] = useState(false), [fs, setFs] = useState(false), [clean, setClean] = useState(false);
+  // 播放页切集时播放器会暂时停用，系统栏跟随页面和全屏状态。
+  const immersive = watching || fs;
+  useEffect(() => {
+    if (platform !== "android" || !immersive) return;
+    void setMobileImmersive(true).catch(() => {});
+    return () => { void setMobileImmersive(false).catch(() => {}); };
+  }, [immersive]);
   const [strictSecurity, setStrict] = useState(true), [strictSecurityReady, setSecurityReady] = useState(false), [securityPending, setPending] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
