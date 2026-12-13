@@ -16,6 +16,9 @@ import { IMore, IHeart, IHeartF, IPip, IBack, IBoltF, IChevR, IChevronDown, IChe
 
 export type PlayerPanel = "detail" | "episodes" | "comments" | "playback";
 type SurfacePanel = PlayerPanel | "more";
+
+// 画面上横滑拖动进度时，整屏宽度对应的跳转秒数（越大越灵敏）。
+const SEEK_SPAN_SECONDS = 20;
 export interface FeedPresentation {
   playIntent?: number; mode?: "preview" | "full"; onOpenDetail?: () => void;
   previewBadge?: ReactNode;
@@ -116,8 +119,9 @@ export default function Feed({media, position, active=true, preparing=false, err
   const [lockArmed, setLockArmed] = useState(false);
   const holdRef = useRef(false);
   const lockArmedRef = useRef(false);
-  const [scrub, setScrub] = useState<{ pct: number; target: number } | null>(null);
   const scrubTarget = useRef<number | null>(null);
+  /** 画面横滑时的高亮时间显示（松手即清）。 */
+  const [scrub, setScrub] = useState<{ pct: number; target: number } | null>(null);
   /* 移动端画面适应模式与双指缩放 */
   const [landscapeCoverKey, setLandscapeCoverKey] = useState<string>();
   const [portraitCoverKey, setPortraitCoverKey] = useState<string>();
@@ -267,8 +271,9 @@ export default function Feed({media, position, active=true, preparing=false, err
     }
     lockArmedRef.current = false;
     setLockArmed(false);
-    setScrub(null);
     scrubTarget.current = null;
+    setBarPct(null);
+    setScrub(null);
   };
 
   const onTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -393,8 +398,13 @@ export default function Feed({media, position, active=true, preparing=false, err
     if (g.mode === "scrub") {
       const total = duration || 0;
       if (!total) return;
-      const target = Math.max(0, Math.min(total - 0.2, g.base + (dx / g.width) * total));
+      // 横滑手感：整屏宽度只对应 SEEK_SPAN_SECONDS 秒，而不是整部片长。
+      const span = Math.min(total, SEEK_SPAN_SECONDS);
+      const target = Math.max(0, Math.min(total - 0.2, g.base + (dx / g.width) * span));
       scrubTarget.current = target;
+      // 拖动时让底部进度条实时跟手，并显示放大的目标时间。
+      setBarPct(target / total);
+      setTime(target);
       setScrub({ pct: (target / total) * 100, target });
     }
   };
@@ -419,8 +429,9 @@ export default function Feed({media, position, active=true, preparing=false, err
     }
     if (g.mode === "scrub") {
       const target = scrubTarget.current;
-      setScrub(null);
       scrubTarget.current = null;
+      setBarPct(null);
+      setScrub(null);
       if (!cancelled && target != null) {
         setErr("");
         setTime(target);
@@ -623,14 +634,11 @@ export default function Feed({media, position, active=true, preparing=false, err
                     />
                   </div>
 
-                  {/* 横拖定位浮层 */}
+                  {/* 画面横滑定位：放大的目标时间 */}
                   {!isDesktop && scrub && (
-                    <div className="absolute inset-0 z-30 flex flex-col items-center justify-center pointer-events-none" style={{ background: "rgba(0,0,0,.25)" }}>
-                      <span className="text-[26px] font-bold hg-ink tabular-nums hg-ov-shadow">{fmtTime(scrub.target)}</span>
-                      <span className="text-[11px] hg-ink-4 mt-1 tabular-nums">/ {fmtTime(duration)}</span>
-                      <div className="mt-4 w-[62%] h-[3px] rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,.25)" }}>
-                        <div className="h-full bg-white" style={{ width: `${scrub.pct}%` }} />
-                      </div>
+                    <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-30 flex flex-col items-center pointer-events-none">
+                      <span className="text-[34px] font-bold hg-ink tabular-nums hg-ov-shadow">{fmtTime(scrub.target)}</span>
+                      <span className="text-[12px] hg-ink-2 mt-1 tabular-nums">/ {fmtTime(duration)}</span>
                     </div>
                   )}
 
@@ -717,15 +725,10 @@ export default function Feed({media, position, active=true, preparing=false, err
                       <div className="absolute inset-x-0 z-30 px-4" style={{ bottom: vpLandscape ? 46 : "calc(var(--sab, 0px) + 52px)", height: 26 }}>
                         <div className="relative h-full" style={{ touchAction: "none" }}
                           onPointerDown={onBarDown} onPointerMove={onBarMove} onPointerUp={onBarUp} onPointerCancel={onBarUp}>
-                          <div className={`absolute inset-x-0 bottom-[10px] rounded-full transition-all ${barPct !== null ? "h-[5px]" : "h-[3px]"}`}
+                          <div className="absolute inset-x-0 bottom-[10px] rounded-full h-[3px]"
                             style={{ background: "rgba(255,255,255,.3)" }}>
                             <div className="h-full rounded-full bg-white" style={{ width: `${barProgress * 100}%` }} />
                           </div>
-                          {barPct !== null && (
-                            <div className="absolute left-1/2 -translate-x-1/2 -top-8 px-2.5 py-1 rounded-md hg-chip-strong backdrop-blur-md text-[12px] font-bold tabular-nums whitespace-nowrap">
-                              {fmtTime(barPct * (duration || 0))} / {fmtTime(duration)}
-                            </div>
-                          )}
                         </div>
                       </div>
                       <div className="absolute inset-x-0 z-40 flex items-center gap-3 px-4"
