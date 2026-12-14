@@ -114,9 +114,16 @@ export default hg=>({{
     assert!(outcome.is_err(), "stalled response must surface an error, not a clean EOF");
     println!("aborted after {received} bytes: {}", outcome.unwrap_err());
 
-    let ok_again = prepare("ok").await;
-    let body = tokio::time::timeout(Duration::from_secs(10), async {
-        client.get(&ok_again.url).header("range", "bytes=0-").send().await.unwrap().bytes().await.unwrap()
+    // 占住其余五个名额，第六个请求必须在这些连接空闲超时前完成。
+    let body = tokio::time::timeout(Duration::from_secs(3), async {
+        let mut held = Vec::new();
+        for _ in 0..5 {
+            let mut response = client.get(&stall.url).header("range", "bytes=0-").send().await.unwrap();
+            assert_eq!(response.status(), reqwest::StatusCode::PARTIAL_CONTENT);
+            assert!(response.chunk().await.unwrap().is_some());
+            held.push(response);
+        }
+        client.get(&ok.url).header("range", "bytes=0-").send().await.unwrap().bytes().await.unwrap()
     })
     .await
     .expect("media transfer permit must be released after the abort");

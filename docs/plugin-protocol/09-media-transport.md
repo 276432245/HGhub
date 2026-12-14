@@ -119,7 +119,8 @@ HLS 与可播放的 progressive 是核心播放路径，DASH、ASS 渲染、后�
 以及确实声明的 DASH/分片变换。每个目标平台都要验证从本地会话地址到实际播放器的完整链路。
 
 Linux 的 WebView MSE 在 seek 之后可能因底层 gst-libav 的 H.264 解码器失败而使 MediaSource 作废；
-宿主在该平台优先选择 OpenH264，存在硬件解码器时仍优先硬件解码。
+宿主默认将 OpenH264 的优先级调至 gst-libav 之上，并为两个 VA-API 解码器
+（`vah264dec`、`vaapih264dec`）设置更高的优先级。用户在 `GST_PLUGIN_FEATURE_RANK` 中指定的同名排名优先。
 
 应用进入后台时，宿主可在平台许可范围内保留活跃媒体会话，按需调用插件刷新、变换或回报进度。
 没有媒体任务时不运行插件；系统真正挂起进程后不承诺 JS、网络或定时器继续执行。
