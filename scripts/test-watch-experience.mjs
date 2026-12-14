@@ -342,20 +342,62 @@ export async function testWatchExperience({ page, browser, dispatch, base, ui, r
   await button(details(mobile), "第1集").waitFor();
   await shot(mobile, "mobile-detail-light");
   await start(mobile);
-  assert.equal(await mobile.locator(".hg-tabbar").count(), 0);
+  await mobile.locator(".hg-tabbar").waitFor({ state: "detached", timeout: 1500 });
   await shot(mobile, "mobile-playing");
   await button(mobile, "更多").click();
   await mobile.getByLabel("播放速度", { exact: true }).selectOption("1.5");
   assert.equal(await mobile.locator("video").evaluate(v => v.playbackRate), 1.5);
   await shot(mobile, "mobile-more");
+  // Keep the six-second clip playing through the landscape controls checks.
+  await mobile.getByLabel("播放速度", { exact: true }).selectOption("0.5");
   await button(mobile, "关闭面板").click();
   await button(mobile, "锁定播放控制").click();
   await button(mobile, "解锁播放控制").click();
   await button(mobile, "全屏").click();
   await mobile.waitForFunction(()=>window.__HPP_TEST_WINDOW_COMMANDS__.includes("orientation:true"));
   await mobile.setViewportSize({width:844,height:390});
-  await mobile.locator(".fs-immersive").waitFor();
-  await button(mobile, "退出全屏").click();
+  const landscape = mobile.locator(".fs-immersive");
+  const video = landscape.locator("video");
+  const seek = landscape.locator(".hg-fullscreen-seek");
+  const exit = button(landscape, "退出全屏");
+  const play = button(landscape.locator(".hg-fullscreen-controls"), "播放");
+  const bar = await seek.boundingBox();
+  const pause = await button(landscape, "暂停").boundingBox();
+  const y = bar.y + bar.height / 2;
+  assert(Math.abs(y - (pause.y + pause.height / 2)) < 1, "seek and pause share a row");
+  await shot(mobile, "mobile-landscape");
+  await seek.waitFor({ state: "hidden", timeout: 5000 });
+  await shot(mobile, "mobile-landscape-idle");
+  assert(await exit.isHidden(), "landscape controls hide together");
+  const beforeTap = await video.evaluate(v => v.currentTime);
+  assert(beforeTap > 1);
+  await mobile.touchscreen.tap(bar.x + bar.width * .9, y);
+  await exit.waitFor({ timeout: 1500 });
+  assert(await video.evaluate((v, t) => !v.paused && Math.abs(v.currentTime - t) < 1, beforeTap),
+    "tapping a hidden seek bar only restores controls");
+
+  const touch = await context.newCDPSession(mobile);
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: bar.x + bar.width / 2, y }] });
+  await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: bar.x + bar.width / 4, y }] });
+  await mobile.waitForTimeout(3200);
+  assert(await seek.isVisible(), "controls stay visible while dragging");
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await mobile.waitForFunction(() => {
+    const v = document.querySelector(".fs-immersive video");
+    return !v.seeking && Math.abs(v.currentTime - v.duration / 4) < .3;
+  });
+  await button(landscape, "暂停").tap();
+  await mobile.waitForTimeout(3200);
+  assert(await video.evaluate(v => v.paused) && await seek.isVisible(), "controls stay visible while paused");
+  await play.tap();
+  await button(landscape, "暂停").press("Tab");
+  await mobile.waitForTimeout(3200);
+  assert(await landscape.locator("button:focus-visible").isVisible(), "keyboard focus keeps controls visible");
+  await button(landscape, "放大铺满").tap();
+  await seek.waitFor({ state: "hidden", timeout: 5000 });
+  await mobile.waitForFunction(() => document.querySelector(".fs-immersive video").ended);
+  await play.waitFor({ timeout: 1500 });
+  await exit.tap();
   await mobile.waitForFunction(()=>window.__HPP_TEST_WINDOW_COMMANDS__.includes("orientation:false"));
   await mobile.setViewportSize({width:390,height:844});
   await mobile.locator(".hg-watch-heading").waitFor();
@@ -370,5 +412,5 @@ export async function testWatchExperience({ page, browser, dispatch, base, ui, r
   await mobile.locator(".hpp-category-preview").first().waitFor();
   await context.close();
   assert.deepEqual(errors, []);
-  report.passed.push("Mobile: home-only preview, themed bottom detail sheet, full playback hides navigation, speed/menu/lock, direct return and category detail gate");
+  report.passed.push("Mobile: home-only preview, themed bottom detail sheet, full playback hides navigation, speed/menu/lock, landscape controls, tap to restore, seek, pause, keyboard focus, direct return and category detail gate");
 }
