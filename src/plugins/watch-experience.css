@@ -131,7 +131,8 @@
 .plat-android .hg-preview-copy h1,.plat-ios .hg-preview-copy h1{font-size:23px}
 .plat-android .hg-preview-actions,.plat-ios .hg-preview-actions{right:16px;bottom:124px;gap:20px}
 .plat-android .hg-preview-footer,.plat-ios .hg-preview-footer{padding:8px 20px 8px}
-.plat-android .hg-watch-heading,.plat-ios .hg-watch-heading{padding:calc(var(--sat,0px) + 12px) 12px 32px;gap:6px}
+.plat-android .hg-watch-heading{padding:24px 12px 32px;gap:6px}
+.plat-ios .hg-watch-heading{padding:calc(var(--sat,0px) + 12px) 12px 32px;gap:6px}
 .plat-android .hg-watch-title h1,.plat-ios .hg-watch-title h1{font-size:16px}
 .plat-android .mode-full .desktop-controls,.plat-ios .mode-full .desktop-controls{padding:16px 18px calc(var(--sab,0px) + 12px)}
 @media(max-width:600px){

@@ -13,13 +13,10 @@ class MainActivity : TauriActivity() {
 
     val content = findViewById<View>(android.R.id.content)
     ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
-      // Some WebViews stop reporting the top safe area when their viewport is resized.
-      val top = insets.getInsets(
-        WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
-      ).top
+      // 顶部保持边到边，只让页面控件使用 WebView 的安全区。三键导航仍由原生避让。
       val bottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
-      view.setPadding(view.paddingLeft, top, view.paddingRight, bottom)
-      insets.inset(0, top, 0, bottom)
+      view.setPadding(view.paddingLeft, 0, view.paddingRight, bottom)
+      insets.inset(0, 0, 0, bottom)
     }
     ViewCompat.requestApplyInsets(content)
   }

@@ -381,12 +381,21 @@ jobs:
         run: ls -lh artifacts
 
       - uses: softprops/action-gh-release@v2
+        env:
+          NOTES_0_0_11: |
+            ## 本次更新
+            - Android 播放画面延伸到屏幕顶部，移除状态栏灰边和标题栏多余留白。切集或退出横屏时保持沉浸播放。
+            - 移动端横屏播放时，进度条与播放按钮排在同一行。控件闲置后自动隐藏，轻触画面即可唤回。
+            - 修复拖动进度条后，上游停止发送数据导致播放器一直等待的问题。
+            - Linux 调整 H.264 解码器优先级，减少拖动后解码失败，并保留用户自定义的解码器排名。
         with:
           tag_name: ${{ github.ref_name }}
           name: HGhub ${{ github.ref_name }}
           prerelease: ${{ github.ref_name == 'v0.0.10' }}
           make_latest: ${{ github.ref_name == 'v0.0.10' && 'false' || '' }}
           body: |
+            ${{ github.ref_name == 'v0.0.11' && env.NOTES_0_0_11 || '' }}
+
             ## 初期版本说明
             HGhub 目前处于初期开发阶段，功能和插件接口仍在完善，使用过程中可能遇到问题，欢迎反馈。
 
