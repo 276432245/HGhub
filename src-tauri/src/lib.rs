@@ -13,8 +13,26 @@ mod android_login;
 #[cfg(target_os = "android")]
 mod android_documents;
 use tauri::Manager;
+
+/// WebKitGTK 的 MSE 在 seek 之后会把数据交给 libav 的 H.264 解码器，后者报
+/// “Failed to send data for decoding”，整个 MediaSource 随即失效。改用 OpenH264
+/// 解码可以绕开这个缺陷；系统里有 VA-API 解码器时仍然优先使用硬件解码。
+#[cfg(target_os = "linux")]
+fn prefer_openh264() {
+    const RANK: &str = "vah264dec:280,vaapih264dec:280,openh264dec:260";
+    let value = match std::env::var("GST_PLUGIN_FEATURE_RANK") {
+        Ok(existing) if !existing.trim().is_empty() => format!("{existing},{RANK}"),
+        _ => RANK.to_string(),
+    };
+    std::env::set_var("GST_PLUGIN_FEATURE_RANK", value);
+}
+
+#[cfg(not(target_os = "linux"))]
+fn prefer_openh264() {}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    prefer_openh264();
     let builder = tauri::Builder::default();
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri::plugin::Builder::<tauri::Wry, ()>::new("web-login")
