@@ -67,6 +67,16 @@ export default function Feed({media, position, active=true, preparing=false, err
   const [controlsLocked, setControlsLocked] = useState(false);
   const [rate, setRate] = useState(1);
   const [err, setErr] = useState("");
+  const [pausedHint, setPausedHint] = useState(false);
+  useEffect(() => {
+    if (isDesktop || !paused || err) {
+      setPausedHint(false);
+      return;
+    }
+    setPausedHint(true);
+    const timer = window.setTimeout(() => setPausedHint(false), 1000);
+    return () => window.clearTimeout(timer);
+  }, [isDesktop, paused, err]);
   /* 取播放地址失败后手动重试：递增即重新触发拉取 */
   const [panel, setPanel] = useState<SurfacePanel | null>(null);
   useEffect(() => { if (panel && panel !== "more") onPanelChange?.(panel); }, [panel, onPanelChange]);
@@ -284,6 +294,19 @@ export default function Feed({media, position, active=true, preparing=false, err
     }
   };
   const panelContent=panel && <><header className="legacy-panel-heading"><h2>{{detail:"作品详情",episodes:"选集",comments:"评论",playback:"画质与线路",more:"更多播放选项"}[panel]}</h2><button aria-label="关闭面板" onClick={()=>setPanel(null)}><IClose size={18}/></button></header><div className="legacy-panel-body">
+    {panel === "playback" && (
+      <div className="hg-more-menu hg-hls-levels">
+        <label>清晰度
+          <select aria-label="清晰度" value={hlsLevels.length > 1 ? hlsLevel : -1} disabled={hlsLevels.length <= 1} onChange={e=>applyHlsLevel(Number(e.target.value))}>
+            {hlsLevels.length > 1 ? (
+              <><option value={-1}>自动</option>{sortedHlsLevels.map(level=><option key={level.index} value={level.index}>{hlsLevelLabel(level)}</option>)}</>
+            ) : (
+              <option value={-1}>当前流仅单一清晰度</option>
+            )}
+          </select>
+        </label>
+      </div>
+    )}
     {panel === "more" ? <div className="hg-more-menu">
       <div className="hg-more-shortcuts">
         <button onClick={showDetails}><IList size={22}/>作品详情</button>
@@ -688,7 +711,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                   )}
 
                   {/* 暂停 / 缓冲 / 报错恢复 */}
-                  {paused && !err && (
+                  {(isDesktop ? paused : pausedHint) && !err && (
                     <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
                       <button aria-label="播放" onClick={()=>videoRef.current?.play()} className="pointer-events-auto w-[66px] h-[66px] rounded-full flex items-center justify-center backdrop-blur-md"
                         style={{ background: "rgba(0,0,0,.55)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,.12)" }}>
