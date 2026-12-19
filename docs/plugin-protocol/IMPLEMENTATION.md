@@ -13,6 +13,8 @@
 
 2026-12-19 离线下载：点播详情“播放设置”新增“下载本集”；“我的 → 下载”展示进度，支持取消、删除和离线播放。宿主复用媒体会话与 loopback 代理获取当前分集，不新增插件 API；HLS 覆盖主/子清单、音轨、KEY、MAP、BYTERANGE，progressive 按原内容保存。下载文件位于应用数据 `hpp/downloads`，`meta.json` 记录状态，应用退出时仍为下载中的条目在下次启动标记为中断。宿主内部 IPC 为 `download.start`（沿用 `media.prepare` 的选择字段与 `args`）、`download.list`、`download.cancel`、`download.remove`；列表只为已完成条目返回 `/downloads/{id}/{file}` 本机地址。下载会话使用独立 2 并发传输队列，不占用前台播放许可。另由 loopback 提供本地文件的 GET/HEAD/Range/206/416 与 CORS。未实现：断点续传、播放地址过期自动刷新、直播/外部流下载、导出到系统目录与系统通知。Rust `tests/download.rs` 用真实 HTTP 服务覆盖 HLS 主/子清单、音轨、KEY/MAP、BYTERANGE、progressive 下载、列表、本地 Range/206 与删除；未做设备 UI 验收。
 
+2026-12-19 相册保存：Android 10+ 的下载列表新增“保存到相册”，前端调用宿主命令 `save_download_to_gallery`，由 `GalleryExportPlugin` 写入 MediaStore Videos/HGhub（使用分区存储，无需存储权限）。progressive 直接复制；HLS 先由 `hghub_hpp::download::prepare_gallery_export` 解析本地清单、拼接分片（含 MAP 与按 AES-128/IV 解密，分离音轨输出视频轨与音频轨），原生侧用 MediaExtractor/MediaMuxer 转封装 MP4 后写入；单文件转封装失败时回退保存合并后的 mp4/ts。移动端长按 2 倍速时中间的“上滑到此锁定倍速”浮层已移除，长按上滑锁定手势与顶部倍速标签保留。Rust `tests/download.rs` 新增覆盖 progressive 直接导出、HLS 分轨导出与拼接内容；Kotlin MediaStore/MediaMuxer 与真机相册显示未验证。
+
 内部 IPC `hpp_manage("library.history.remove", { items: [{ pluginId, mediaId }] })` 接受 1–500 个作品键；整批校验后原子删除这些作品全部分集的本地进度与 `lastProgress`，保留收藏、追更和关联来源。空批次、非法 ID 或超过上限返回 `INVALID_ARGUMENT`，不部分删除。此命令不属于插件 API，无需更改插件类型。验证入口：`content_library` Rust 测试与 `node scripts/test-plugins.mjs --preferences`；浏览器集成不替代 macOS/Linux/Android/iOS 设备验收。
 
 2026-11-20 字幕补验：真实 QuickJS 与 loopback 代理已验证 SRT 转 UTF-8 VTT、轨道元信息、转换后 Range/HEAD、坏字幕隔离及会话释放。真实来源单条 SRT 经代理返回 200 / text/vtt，1778 条 cue、112299 字节；这不替代设备上的字幕显示与切换验收。编码按 BOM、响应 charset、UTF-8 顺序处理，ASS 忽略；多条默认字幕优先当前解析器的首条，否则源的首条。
@@ -53,7 +55,7 @@
 | 插件表单 | `auth`/`ui` 必需方法检查、返回状态/字段/资料校验；插件设置与日志面板内展示登录、账号、退出与自定义操作；八种字段、多步值合并、隐藏挑战更新、必填校验、验证码/头像媒体代理 |
 | 登录状态 | 插件可保存令牌，宿主按插件和 HTTPS origin 保存网页登录会话。表单输入仅保留在内存中。AUTH_INVALID 保留填写值，AUTH_REQUIRED/EXPIRED 清除页面账号缓存并引导登录。退出失败后重新查询插件资料 |
 | 播放恢复 | 页面按到期时间/致命播放错误请求宿主共享刷新；同一会话版本只运行一次解析链，保留源/解析器选择和当前播放位置；成功后原子替换资源，旧地址返回失效；单个等待者取消互不影响，全部等待者取消或会话释放会停止刷新；失败保留旧映射，支持手动重试 |
-| 离线下载 | 点播详情下载当前分集的 HLS 或 progressive 流；复用会话代理，独立队列与落盘状态；本地文件服务支持 Range；“我的 → 下载”离线播放；未实现续传与过期刷新 |
+| 离线下载 | 点播详情下载当前分集的 HLS 或 progressive 流；复用会话代理，独立队列与落盘状态；本地文件服务支持 Range；“我的 → 下载”离线播放，Android 10+ 可保存到相册；未实现续传与过期刷新 |
 | 连播准备 | 当前播放稳定后准备下一集及必要分集页；使用已有 reason:preload，预备会话不标记正在播放；手动、自动和手势切集接管同一个准备任务/会话；过期或失败回退正常准备 |
 | 有限媒体预取 | 单个低优先级任务；MP4 首部 2 MiB 与尾部 512 KiB；静态 HLS 首个变体、对应音轨、续播点的两个分片及 key/map；缓存随会话隔离，单会话 16 MiB、全局保留 64 MiB、120 秒失效 |
 | 播放选择 | 源/解析器各自的候选流和播放线路控件；按阶段与插件 ID 保存原始 serverId；手动切换保留当前秒数，刷新保留选择；解码失败刷新一次后按设置有限切换候选流 |

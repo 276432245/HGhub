@@ -15,6 +15,9 @@ async fn upstream(method: Method, uri: Uri, headers: HeaderMap) -> Response<Body
         "/video.m3u8" => b"#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:10\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n#EXTINF:10,\nv0.m4s\n#EXTINF:10,\nv1.m4s\n#EXT-X-ENDLIST\n".to_vec(),
         "/audio.m3u8" => b"#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,\na0.ts\n#EXT-X-ENDLIST\n".to_vec(),
         "/plain.m3u8" => b"#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:10\n#EXT-X-BYTERANGE:5@0\nall.ts\n#EXT-X-BYTERANGE:6@5\nall.ts\n#EXT-X-ENDLIST\n".to_vec(),
+        "/clear_master.m3u8" => b"#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"zh\",DEFAULT=YES,URI=\"clear_audio.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=1000000,AUDIO=\"aud\"\nclear_video.m3u8\n".to_vec(),
+        "/clear_video.m3u8" => b"#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:10\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:10,\nv0.m4s\n#EXTINF:10,\nv1.m4s\n#EXT-X-ENDLIST\n".to_vec(),
+        "/clear_audio.m3u8" => b"#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,\na0.ts\n#EXT-X-ENDLIST\n".to_vec(),
         "/movie.mp4" => (0..20000usize).map(|i| (i % 251) as u8).collect(),
         "/init.mp4" => b"INITDATA".to_vec(),
         "/key.bin" => b"0123456789abcdef".to_vec(),
@@ -126,7 +129,7 @@ export const meta={{id:'fixture.download',name:'Download',version:'1.0.0',protoc
 export default hg=>({{
   media:{{
     getDetail({{id}}){{return {{id,title:'Fixture',playlists:[{{id:'main',episodes:[{{id:'e1',index:1}}]}}]}};}},
-    resolvePlayback({{mediaId}}){{return {{streams:[{{url:'{base}/'+(mediaId==='hls'?'master.m3u8':mediaId==='plain'?'plain.m3u8':'movie.mp4'),format:mediaId==='movie'?'progressive':'hls'}}]}};}}
+    resolvePlayback({{mediaId}}){{return {{streams:[{{url:'{base}/'+(mediaId==='hls'?'master.m3u8':mediaId==='plain'?'plain.m3u8':mediaId==='clear'?'clear_master.m3u8':'movie.mp4'),format:mediaId==='movie'?'progressive':'hls'}}]}};}}
   }}
 }});
 "#
@@ -279,6 +282,29 @@ export default hg=>({{
     assert_eq!(partial.status(), 206);
     assert_eq!(partial.headers()["content-range"], "bytes 0-3/20000");
     assert_eq!(&partial.bytes().await.unwrap()[..], &expected[..4]);
+
+    assert_eq!(done["status"], "done");
+    let direct_export =
+        hghub_hpp::download::prepare_gallery_export(&dir.path().join("downloads"), &movie_id).unwrap();
+    assert!(direct_export.direct);
+    assert_eq!(direct_export.mime, "video/mp4");
+    assert_eq!(direct_export.audio_path, None);
+    assert!(direct_export.title.contains("Title movie"));
+    assert!(direct_export.video_path.ends_with("video.mp4"));
+    assert!(std::path::Path::new(&direct_export.video_path).is_file());
+
+    let clear = start_download(&manager, "clear").await;
+    let clear_id = clear["id"].as_str().unwrap().to_string();
+    let clear_done = wait_done(&manager, &clear_id).await;
+    assert_eq!(clear_done["status"], "done");
+    let clear_export =
+        hghub_hpp::download::prepare_gallery_export(&dir.path().join("downloads"), &clear_id).unwrap();
+    assert!(!clear_export.direct);
+    assert!(clear_export.video_path.ends_with("video.mp4"));
+    assert_eq!(std::fs::read(&clear_export.video_path).unwrap(), b"INITDATAVIDEO0VIDEO1");
+    let audio_path = clear_export.audio_path.expect("audio track exported");
+    assert!(audio_path.ends_with("audio.ts"));
+    assert_eq!(std::fs::read(audio_path).unwrap(), b"AUDIO0");
 
     ipc::dispatch(
         &manager,

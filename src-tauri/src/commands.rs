@@ -6,6 +6,9 @@ use tauri_plugin_opener::OpenerExt;
 pub struct OrientationPlugin(pub tauri::plugin::PluginHandle<tauri::Wry>);
 
 #[cfg(target_os = "android")]
+pub struct GalleryExport(pub tauri::plugin::PluginHandle<tauri::Wry>);
+
+#[cfg(target_os = "android")]
 #[tauri::command]
 pub async fn set_orientation(landscape: bool, plugin: tauri::State<'_, OrientationPlugin>) -> Result<(), String> {
     plugin.0.run_mobile_plugin_async::<()>("setOrientation", serde_json::json!({"landscape": landscape})).await
@@ -175,6 +178,61 @@ pub fn set_immersive(immersive: bool) -> Result<(), String> {
 pub fn set_system_bar_color(color: String) -> Result<(), String> {
     let _ = color;
     Ok(())
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn save_download_to_gallery(
+    app: tauri::AppHandle,
+    id: String,
+    plugin: tauri::State<'_, GalleryExport>,
+) -> Result<Value, String> {
+    let downloads = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?
+        .join("hpp")
+        .join("downloads");
+    let export = tauri::async_runtime::spawn_blocking(move || {
+        hghub_hpp::download::prepare_gallery_export(&downloads, &id)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.message)?;
+    #[derive(serde::Deserialize)]
+    struct Saved {
+        uri: String,
+        name: String,
+        mime: String,
+        remuxed: bool,
+    }
+    let saved = plugin
+        .0
+        .run_mobile_plugin_async::<Saved>(
+            "saveVideo",
+            json!({
+                "videoPath": export.video_path,
+                "audioPath": export.audio_path,
+                "fileName": export.title,
+                "mime": export.mime,
+                "direct": export.direct,
+            }),
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(json!({
+        "uri": saved.uri,
+        "name": saved.name,
+        "mime": saved.mime,
+        "remuxed": saved.remuxed,
+    }))
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn save_download_to_gallery(id: String) -> Result<Value, String> {
+    let _ = id;
+    Err("仅 Android 支持保存到相册".into())
 }
 
 #[tauri::command]

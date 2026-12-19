@@ -9,11 +9,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
-    path::PathBuf,
+    io::{BufWriter, Write as _},
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-use tokio::io::{AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
 const MAX_PLAYLIST: u64 = 8 * 1024 * 1024;
@@ -907,3 +908,271 @@ async fn download_progressive(
     });
     Ok(())
 }
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GalleryExport {
+    pub video_path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audio_path: Option<String>,
+    pub title: String,
+    pub mime: String,
+    pub direct: bool,
+}
+
+fn gallery_title(meta: &DownloadMeta) -> String {
+    let mut parts = Vec::new();
+    let title = meta.title.trim();
+    if !title.is_empty() {
+        parts.push(title.to_string());
+    }
+    if let Some(label) = meta
+        .episode_label
+        .as_deref()
+        .map(str::trim)
+        .filter(|label| !label.is_empty())
+    {
+        if !title.contains(label) {
+            parts.push(label.to_string());
+        }
+    }
+    let joined = parts.join(" ");
+    let cleaned: String = joined
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    let normalized = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized.is_empty() {
+        "HGhub 视频".into()
+    } else {
+        normalized.chars().take(80).collect()
+    }
+}
+
+fn export_mime(extension: &str) -> &'static str {
+    match extension {
+        "mp4" | "m4s" => "video/mp4",
+        "webm" => "video/webm",
+        "mkv" => "video/x-matroska",
+        "ts" => "video/mp2t",
+        "m4a" => "audio/mp4",
+        "mp3" => "audio/mpeg",
+        "aac" => "audio/aac",
+        _ => "video/mp4",
+    }
+}
+
+fn local_component(value: &str) -> Result<&str> {
+    let value = value.trim();
+    if value.is_empty()
+        || value == "."
+        || value == ".."
+        || value.contains('/')
+        || value.contains('\\')
+        || value.chars().any(|c| c.is_control())
+    {
+        return Err(PluginError::new("EXPORT_FAILED", "播放清单包含无效文件名"));
+    }
+    Ok(value)
+}
+
+fn parse_key_iv(raw: &str) -> Result<[u8; 16]> {
+    let trimmed = raw.trim();
+    let hex = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+        .ok_or_else(|| PluginError::new("EXPORT_FAILED", "HLS 加密 IV 无效"))?;
+    if hex.len() != 32 {
+        return Err(PluginError::new("EXPORT_FAILED", "HLS 加密 IV 无效"));
+    }
+    let mut iv = [0u8; 16];
+    for (index, byte) in iv.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16)
+            .map_err(|_| PluginError::new("EXPORT_FAILED", "HLS 加密 IV 无效"))?;
+    }
+    Ok(iv)
+}
+
+pub fn prepare_gallery_export(downloads_root: &Path, id: &str) -> Result<GalleryExport> {
+    if !Downloads::valid_id(id) {
+        return Err(PluginError::new("NOT_FOUND", "下载不存在"));
+    }
+    let dir = downloads_root.join(id);
+    let bytes = std::fs::read(dir.join("meta.json"))
+        .map_err(|_| PluginError::new("NOT_FOUND", "下载不存在"))?;
+    let meta: DownloadMeta = serde_json::from_slice(&bytes)
+        .map_err(|_| PluginError::internal("下载信息损坏，无法导出"))?;
+    if meta.status != "done" {
+        return Err(PluginError::new("DOWNLOAD_NOT_READY", "下载尚未完成，无法保存到相册"));
+    }
+    let title = gallery_title(&meta);
+    if meta.kind == "file" {
+        let file_name = match meta.file.as_deref() {
+            Some(name) => local_component(name)?.to_string(),
+            None => "video.mp4".to_string(),
+        };
+        let path = dir.join(&file_name);
+        if !path.is_file() {
+            return Err(PluginError::new("EXPORT_FAILED", "下载的视频文件不存在"));
+        }
+        let extension = Path::new(&file_name)
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or("mp4")
+            .to_ascii_lowercase();
+        return Ok(GalleryExport {
+            video_path: path.to_string_lossy().to_string(),
+            audio_path: None,
+            title,
+            mime: export_mime(&extension).into(),
+            direct: true,
+        });
+    }
+    let export_dir = dir.join("export");
+    std::fs::create_dir_all(&export_dir)?;
+    let index = std::fs::read_to_string(dir.join("index.m3u8"))
+        .map_err(|_| PluginError::new("EXPORT_FAILED", "下载缺少 HLS 播放清单"))?;
+    let is_master = index
+        .lines()
+        .any(|line| line.trim().starts_with("#EXT-X-STREAM-INF:"));
+    let video_playlist = if is_master { "video.m3u8" } else { "index.m3u8" };
+    let audio_playlist = if is_master && dir.join("audio.m3u8").is_file() {
+        Some("audio.m3u8")
+    } else {
+        None
+    };
+    let video = build_export_track(&dir, &export_dir, video_playlist, "video")?;
+    let audio = match audio_playlist {
+        Some(name) => Some(build_export_track(&dir, &export_dir, name, "audio")?),
+        None => None,
+    };
+    Ok(GalleryExport {
+        video_path: video.to_string_lossy().to_string(),
+        audio_path: audio.map(|path| path.to_string_lossy().to_string()),
+        title,
+        mime: "video/mp4".into(),
+        direct: false,
+    })
+}
+
+fn build_export_track(
+    dir: &Path,
+    export_dir: &Path,
+    playlist_name: &str,
+    prefix: &str,
+) -> Result<PathBuf> {
+    let text = std::fs::read_to_string(dir.join(playlist_name))
+        .map_err(|_| PluginError::new("EXPORT_FAILED", format!("缺少下载清单：{playlist_name}")))?;
+    if text
+        .lines()
+        .any(|line| line.trim().starts_with("#EXT-X-STREAM-INF:"))
+    {
+        return Err(PluginError::new("EXPORT_FAILED", "HLS 子清单结构异常"));
+    }
+    let has_map = text
+        .lines()
+        .any(|line| line.trim().starts_with("#EXT-X-MAP:"));
+    let extension = if has_map { "mp4" } else { "ts" };
+    let target = export_dir.join(format!("{prefix}.{extension}"));
+    let temporary = export_dir.join(format!("{prefix}.{extension}.tmp"));
+    let mut output = BufWriter::new(std::fs::File::create(&temporary)?);
+    let mut key: Option<Vec<u8>> = None;
+    let mut key_iv: Option<[u8; 16]> = None;
+    let mut map: Option<PathBuf> = None;
+    let mut written_map: Option<PathBuf> = None;
+    let mut sequence: u64 = 0;
+    let mut segments = 0u32;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(value) = line.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
+            sequence = value.trim().parse().unwrap_or(0);
+            continue;
+        }
+        if line.starts_with("#EXT-X-KEY:") {
+            let method = attr(line, "METHOD").unwrap_or_default();
+            if method == "NONE" || method.is_empty() {
+                key = None;
+                key_iv = None;
+                continue;
+            }
+            if method != "AES-128" {
+                return Err(PluginError::new(
+                    "UNSUPPORTED",
+                    format!("暂不支持将 {method} 加密的 HLS 保存到相册"),
+                ));
+            }
+            let uri = attr(line, "URI")
+                .ok_or_else(|| PluginError::new("EXPORT_FAILED", "HLS 加密缺少密钥文件"))?;
+            let name = local_component(&uri)?;
+            let key_data = std::fs::read(dir.join(name))
+                .map_err(|_| PluginError::new("EXPORT_FAILED", "HLS 密钥文件缺失"))?;
+            if key_data.len() != 16 {
+                return Err(PluginError::new("EXPORT_FAILED", "HLS 密钥长度无效"));
+            }
+            key_iv = match attr(line, "IV") {
+                Some(value) => Some(parse_key_iv(&value)?),
+                None => None,
+            };
+            key = Some(key_data);
+            continue;
+        }
+        if line.starts_with("#EXT-X-MAP:") {
+            let uri = attr(line, "URI")
+                .ok_or_else(|| PluginError::new("EXPORT_FAILED", "HLS 初始化分片缺少地址"))?;
+            let name = local_component(&uri)?.to_string();
+            let path = dir.join(&name);
+            if !path.is_file() {
+                return Err(PluginError::new("EXPORT_FAILED", "HLS 初始化分片缺失"));
+            }
+            map = Some(path);
+            continue;
+        }
+        if line.starts_with('#') {
+            continue;
+        }
+        let name = local_component(line)?;
+        if let Some(map_path) = &map {
+            if written_map.as_ref() != Some(map_path) {
+                let data = std::fs::read(map_path)?;
+                output.write_all(&data)?;
+                written_map = Some(map_path.clone());
+            }
+        }
+        let mut data = std::fs::read(dir.join(name))
+            .map_err(|_| PluginError::new("EXPORT_FAILED", format!("HLS 分片缺失：{name}")))?;
+        if let Some(key_data) = &key {
+            let iv = key_iv.unwrap_or_else(|| {
+                let mut value = [0u8; 16];
+                value[8..].copy_from_slice(&sequence.to_be_bytes());
+                value
+            });
+            data = crate::native::aes_transform(
+                &json!({"mode": "cbc", "padding": "pkcs7"}),
+                key_data.clone(),
+                iv.to_vec(),
+                data,
+                Vec::new(),
+                false,
+            )?;
+        }
+        output.write_all(&data)?;
+        sequence += 1;
+        segments += 1;
+    }
+    if segments == 0 {
+        return Err(PluginError::new("EXPORT_FAILED", "HLS 下载目录没有可导出的分片"));
+    }
+    output.flush()?;
+    drop(output);
+    std::fs::rename(&temporary, &target)?;
+    Ok(target)
+}
+

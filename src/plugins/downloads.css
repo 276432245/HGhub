@@ -7,7 +7,8 @@
 .hpp-download-status{font-size:12px;opacity:.7;white-space:nowrap}
 .hpp-download-item progress{width:100%;margin-top:10px}
 .hpp-download-progress{margin:8px 0 6px;font-size:12px;opacity:.75}
-.hpp-download-actions{display:flex;gap:8px}
+.hpp-download-actions{display:flex;gap:8px;flex-wrap:wrap}
+.hpp-download-notice{margin:0;font-size:12px;color:#30a46c}
 .hpp-download-actions button{display:inline-flex;align-items:center;gap:5px}
 .hpp-download-error{color:#e5484d}
 .hpp-offline-player{position:fixed;inset:0;z-index:120;background:#000;display:flex;align-items:center;justify-content:center}

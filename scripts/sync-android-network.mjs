@@ -12,7 +12,7 @@ if (existsSync(manifest)) {
   copyFileSync(join(root, "src-tauri/android/MainActivity.kt"), join(java, "MainActivity.kt"));
   copyFileSync(join(root, "src-tauri/android/OrientationPlugin.kt"), join(java, "OrientationPlugin.kt"));
   copyFileSync(join(root, "src-tauri/android/LoginWebViewProfile.kt"), join(java, "LoginWebViewProfile.kt"));
-  for (const name of ["LoginWebViewPlugin.kt", "LoginWebViewActivity.kt", "PluginDocumentsPlugin.kt", "PluginDocumentPaths.kt"]) {
+  for (const name of ["LoginWebViewPlugin.kt", "LoginWebViewActivity.kt", "PluginDocumentsPlugin.kt", "PluginDocumentPaths.kt", "GalleryExportPlugin.kt"]) {
     copyFileSync(join(root, "src-tauri/android", name), join(java, name));
   }
   const test = join(main, "../androidTest");

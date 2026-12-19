@@ -48,6 +48,13 @@ pub fn run() {
             app.manage(android_documents::AndroidDocuments(handle));
             Ok(())
         }).build());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri::plugin::Builder::<tauri::Wry, ()>::new("gallery-export")
+        .setup(|app, api| {
+            let handle = api.register_android_plugin("com.hghub.player", "GalleryExportPlugin")?;
+            app.manage(commands::GalleryExport(handle));
+            Ok(())
+        }).build());
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
@@ -99,6 +106,7 @@ pub fn run() {
             commands::set_orientation,
             commands::set_immersive,
             commands::set_system_bar_color,
+            commands::save_download_to_gallery,
             commands::debug_log,
             commands::open_url,
             commands::open_external_media

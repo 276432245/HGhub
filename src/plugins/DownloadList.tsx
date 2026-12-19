@@ -1,7 +1,9 @@
 import Hls from "hls.js";
 import workerPath from "hls.js/dist/hls.worker.js?url";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { pluginCommand, pluginError } from "./client";
+import { platform } from "../environment";
 import { IClose, IPlayF, ITrash } from "../icons";
 import "./downloads.css";
 
@@ -104,6 +106,7 @@ function OfflinePlayer({ item, onClose }: { item: DownloadItem; onClose: () => v
 export default function DownloadList() {
   const [items, setItems] = useState<DownloadItem[]>([]);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
   const [playing, setPlaying] = useState<DownloadItem | null>(null);
   const load = useCallback(async () => {
@@ -145,9 +148,23 @@ export default function DownloadList() {
       setBusy("");
     }
   };
+  const saveToGallery = async (item: DownloadItem) => {
+    setBusy(item.id);
+    setError("");
+    setNotice("");
+    try {
+      const result = await invoke<{ uri: string; name: string; mime: string; remuxed: boolean }>("save_download_to_gallery", { id: item.id });
+      setNotice(`已保存到相册：${result.name}`);
+    } catch (e) {
+      setError(typeof e === "string" ? e : pluginError(e));
+    } finally {
+      setBusy("");
+    }
+  };
   return (
     <div className="hpp-downloads">
       {error && <p role="alert" className="hpp-download-error">{error}</p>}
+      {notice && <p role="status" className="hpp-download-notice">{notice}</p>}
       {playing && <OfflinePlayer item={playing} onClose={() => setPlaying(null)} />}
       {!items.length && (
         <div className="hpp-empty">
@@ -173,6 +190,11 @@ export default function DownloadList() {
               {item.status === "done" && item.url && (
                 <button disabled={busy === item.id} onClick={() => setPlaying(item)}>
                   <IPlayF size={14} />离线播放
+                </button>
+              )}
+              {item.status === "done" && platform === "android" && (
+                <button disabled={busy === item.id} onClick={() => void saveToGallery(item)}>
+                  {busy === item.id ? "正在保存…" : "保存到相册"}
                 </button>
               )}
               {item.status === "downloading" && (

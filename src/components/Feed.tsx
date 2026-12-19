@@ -125,7 +125,6 @@ export default function Feed({media, position, active=true, preparing=false, err
   /* —— 移动端手势 & 竖屏横片缩放 —— */
   const [holdSpeed, setHoldSpeed] = useState(false);
   const [speedLock, setSpeedLock] = useState(false);
-  const [lockArmed, setLockArmed] = useState(false);
   const holdRef = useRef(false);
   const lockArmedRef = useRef(false);
   const scrubTarget = useRef<number | null>(null);
@@ -279,7 +278,6 @@ export default function Feed({media, position, active=true, preparing=false, err
       setHoldSpeed(false);
     }
     lockArmedRef.current = false;
-    setLockArmed(false);
     scrubTarget.current = null;
     setBarPct(null);
     setScrub(null);
@@ -358,7 +356,6 @@ export default function Feed({media, position, active=true, preparing=false, err
         cur.mode = "hold";
         holdRef.current = true;
         setHoldSpeed(true);
-        setLockArmed(false);
         lockArmedRef.current = false;
         try { navigator.vibrate?.(25); } catch { /* ignore */ }
       }, 380) as unknown as number,
@@ -382,10 +379,7 @@ export default function Feed({media, position, active=true, preparing=false, err
     if (g.mode === "hold") {
       const upDist = g.startY - e.clientY;
       const armed = upDist > 64;
-      if (armed !== lockArmedRef.current) {
-        lockArmedRef.current = armed;
-        setLockArmed(armed);
-      }
+      lockArmedRef.current = armed;
       return;
     }
 
@@ -432,7 +426,6 @@ export default function Feed({media, position, active=true, preparing=false, err
         toast("已锁定 2.0x 倍速 · 点顶部标签解除", "info");
       }
       lockArmedRef.current = false;
-      setLockArmed(false);
       return;
     }
     if (g.mode === "scrub") {
@@ -690,14 +683,6 @@ export default function Feed({media, position, active=true, preparing=false, err
                       <IBoltF size={13} />
                       {effRate}x {speedLock ? "已锁定 · 点按解除" : holdSpeed ? "倍速中 · 松开恢复" : "倍速"}
                     </button>
-                  )}
-                  {!isDesktop && holdSpeed && (
-                    <div
-                      className={`absolute left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-4 h-10 rounded-xl backdrop-blur-md elev-2 transition-all duration-200 ${lockArmed ? "bg-primary text-on-primary scale-110" : "hg-chip-strong hg-ink-2"}`}
-                      style={{ top: "38%" }}>
-                      <ILockF size={16} />
-                      <span className="text-[12.5px] font-bold">{lockArmed ? "松开锁定 2.0x" : "上滑到此锁定倍速"}</span>
-                    </div>
                   )}
 
                   {/* 移动端：沉浸全屏控制栏（清屏 clean 模式下隐藏，单击屏幕可呼出/隐藏） */}
