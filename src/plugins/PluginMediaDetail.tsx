@@ -61,8 +61,13 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
   const leavePlayback = () => {
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
     if (isMobile) void setMobileOrientation(false).catch(() => {});
-    setDetailOpen(false); setFullPlayback(false); app.setFs(false); app.setClean(false); app.setTheater(false);
-    if (!homePreview) onBack?.();
+    setFullPlayback(false); app.setFs(false); app.setClean(false); app.setTheater(false);
+    if (homePreview) {
+      setDetailOpen(false);
+    } else {
+      setNeedsDetail(true);
+      setDetailOpen(true);
+    }
   };
   const leaveRef = useRef(leavePlayback); leaveRef.current = leavePlayback;
   useEffect(() => { if (!fullPlayback || !active) return; app.setWatching(true); return () => app.setWatching(false); }, [fullPlayback, active]);
