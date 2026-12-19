@@ -124,9 +124,7 @@ export default function Feed({media, position, active=true, preparing=false, err
 
   /* —— 移动端手势 & 竖屏横片缩放 —— */
   const [holdSpeed, setHoldSpeed] = useState(false);
-  const [speedLock, setSpeedLock] = useState(false);
   const holdRef = useRef(false);
-  const lockArmedRef = useRef(false);
   const scrubTarget = useRef<number | null>(null);
   /** 画面横滑时的高亮时间显示（松手即清）。 */
   const [scrub, setScrub] = useState<{ pct: number; target: number } | null>(null);
@@ -147,8 +145,8 @@ export default function Feed({media, position, active=true, preparing=false, err
     mode: "idle" | "hold" | "scrub" | "pan"; base: number; width: number; playing: boolean;
   } | null>(null);
 
-  /* 倍速：长按 / 锁定 → 2.0x，否则用基准倍速 */
-  const effRate = holdSpeed || speedLock ? 2 : rate;
+  /* 倍速：长按临时 2.0x，否则用基准倍速 */
+  const effRate = holdSpeed ? 2 : rate;
   /* 进度条显示百分比（拖动时用拖动值） */
   const barProgress = barPct ?? (duration ? time / duration : 0);
   const hasVideoSize = vsize?.key === playKey && vsize.h > 0;
@@ -277,7 +275,6 @@ export default function Feed({media, position, active=true, preparing=false, err
       holdRef.current = false;
       setHoldSpeed(false);
     }
-    lockArmedRef.current = false;
     scrubTarget.current = null;
     setBarPct(null);
     setScrub(null);
@@ -337,7 +334,7 @@ export default function Feed({media, position, active=true, preparing=false, err
     }
   };
 
-  /* —— 长按 2x（上滑锁定） / 横拖定位 / 单击清屏 / 双击暂停 —— */
+  /* —— 长按 2x / 横拖定位 / 单击清屏 / 双击暂停 —— */
   const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (isDesktop || controlsLocked || !active || panel || swipe.locked.current || !e.isPrimary || pinchRef.current || gesture.current || e.button !== 0) return;
     if ((e.target as HTMLElement).closest('button,a,input,select,textarea,[role=dialog]')) return;
@@ -356,7 +353,6 @@ export default function Feed({media, position, active=true, preparing=false, err
         cur.mode = "hold";
         holdRef.current = true;
         setHoldSpeed(true);
-        lockArmedRef.current = false;
         try { navigator.vibrate?.(25); } catch { /* ignore */ }
       }, 380) as unknown as number,
     };
@@ -375,13 +371,7 @@ export default function Feed({media, position, active=true, preparing=false, err
     const dx = rawDx;
     const dy = rawDy;
 
-    /* 长按中：上滑 64px 进入「松开即锁定」 */
-    if (g.mode === "hold") {
-      const upDist = g.startY - e.clientY;
-      const armed = upDist > 64;
-      lockArmedRef.current = armed;
-      return;
-    }
+    if (g.mode === "hold") return;
 
     if (g.mode === "idle") {
       if (Math.abs(dx) > 16 && Math.abs(dx) > Math.abs(dy) * 1.2) {
@@ -421,11 +411,6 @@ export default function Feed({media, position, active=true, preparing=false, err
     if (g.mode === "hold") {
       holdRef.current = false;
       setHoldSpeed(false);
-      if (!cancelled && lockArmedRef.current) {
-        setSpeedLock(true);
-        toast("已锁定 2.0x 倍速 · 点顶部标签解除", "info");
-      }
-      lockArmedRef.current = false;
       return;
     }
     if (g.mode === "scrub") {
@@ -671,20 +656,6 @@ export default function Feed({media, position, active=true, preparing=false, err
                     </div>
                   )}
 
-                  {/* 移动端：倍速状态 / 锁定提示 */}
-                  {!isDesktop && (!clean || holdSpeed) && (holdSpeed || speedLock || rate !== 1) && (
-                    <button
-                      onClick={() => {
-                        if (speedLock) { setSpeedLock(false); toast("已解除倍速锁定", "info"); }
-                        else if (rate !== 1 && !holdSpeed) setRate(1);
-                      }}
-                      className={`absolute left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-3.5 h-8 rounded-full backdrop-blur-md text-[12px] font-bold elev-2 pressable ${speedLock ? "bg-primary text-on-primary" : "hg-chip hg-gold"}`}
-                      style={{ top: vpLandscape ? 14 : "calc(var(--sat, 0px) + 54px)" }}>
-                      <IBoltF size={13} />
-                      {effRate}x {speedLock ? "已锁定 · 点按解除" : holdSpeed ? "倍速中 · 松开恢复" : "倍速"}
-                    </button>
-                  )}
-
                   {/* 移动端：沉浸全屏控制栏（清屏 clean 模式下隐藏，单击屏幕可呼出/隐藏） */}
                   {!isDesktop && fs && !clean && !controlsLocked && (
                     <>
@@ -741,7 +712,6 @@ export default function Feed({media, position, active=true, preparing=false, err
                         </div>
                         <button
                           onClick={() => {
-                            if (speedLock) { setSpeedLock(false); return; }
                             const seq = [1, 1.25, 1.5, 2];
                             const idx = seq.indexOf(rate);
                             setRate(seq[(idx + 1) % seq.length]);

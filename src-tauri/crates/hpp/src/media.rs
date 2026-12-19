@@ -35,7 +35,7 @@ static MEDIA_TRANSFERS: once_cell::sync::Lazy<Arc<tokio::sync::Semaphore>> =
 static IMAGE_TRANSFERS: once_cell::sync::Lazy<Arc<tokio::sync::Semaphore>> =
     once_cell::sync::Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(2)));
 static DOWNLOAD_TRANSFERS: once_cell::sync::Lazy<Arc<tokio::sync::Semaphore>> =
-    once_cell::sync::Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(2)));
+    once_cell::sync::Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(6)));
 mod prefetch;
 mod preload;
 mod refresh;

@@ -21,6 +21,7 @@ const MAX_PLAYLIST: u64 = 8 * 1024 * 1024;
 const MAX_KEY: u64 = 1024 * 1024;
 const MAX_SEGMENT: u64 = 256 * 1024 * 1024;
 const FLUSH_INTERVAL: Duration = Duration::from_millis(400);
+const SEGMENT_CONCURRENCY: usize = 4;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -728,6 +729,14 @@ async fn download_hls(
     Ok(())
 }
 
+struct PendingFetch {
+    url: String,
+    name: String,
+    range: Option<(u64, u64)>,
+    limit: u64,
+    segment: bool,
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn download_media_playlist(
     manager: &Arc<PluginManager>,
@@ -757,8 +766,12 @@ async fn download_media_playlist(
     }
     counters.segments_total += segments;
     flush_progress(manager, id, counters, true);
+    let base_bytes = counters.bytes_done;
+    let base_segments = counters.segments_done;
+    let total_segments = counters.segments_total;
     let has_map = text.contains("#EXT-X-MAP:");
     let mut output = String::new();
+    let mut pending: Vec<PendingFetch> = Vec::new();
     let mut pending_range: Option<(u64, u64)> = None;
     let mut previous_end: Option<u64> = None;
     for raw in text.lines() {
@@ -783,10 +796,15 @@ async fn download_media_playlist(
                 }
                 let uri = attr(trimmed, "URI")
                     .ok_or_else(|| PluginError::new("UPSTREAM_CHANGED", "HLS 加密缺少密钥地址"))?;
-                let key = fetch_bytes(client, &uri, None, cancel, MAX_KEY).await?;
                 let name = format!("{prefix}key_{}.bin", counters.file_index);
                 counters.file_index += 1;
-                tokio::fs::write(dir.join(&name), &key).await?;
+                pending.push(PendingFetch {
+                    url: uri,
+                    name: name.clone(),
+                    range: None,
+                    limit: MAX_KEY,
+                    segment: false,
+                });
                 output.push_str(&replace_uri(trimmed, &name));
                 output.push('\n');
                 continue;
@@ -798,10 +816,15 @@ async fn download_media_playlist(
                     Some(value) => Some(parse_byterange_single(&value)?),
                     None => None,
                 };
-                let data = fetch_bytes(client, &uri, range, cancel, MAX_SEGMENT).await?;
                 let name = format!("{prefix}init_{}.mp4", counters.file_index);
                 counters.file_index += 1;
-                tokio::fs::write(dir.join(&name), &data).await?;
+                pending.push(PendingFetch {
+                    url: uri,
+                    name: name.clone(),
+                    range,
+                    limit: MAX_SEGMENT,
+                    segment: false,
+                });
                 let line = replace_uri(&remove_attr(trimmed, "BYTERANGE"), &name);
                 output.push_str(&line);
                 output.push('\n');
@@ -816,17 +839,63 @@ async fn download_media_playlist(
             continue;
         }
         let range = pending_range.take();
-        let data = fetch_bytes(client, trimmed, range, cancel, MAX_SEGMENT).await?;
         let ext = if has_map { "m4s" } else { "ts" };
         let name = format!("{prefix}seg_{:05}.{ext}", counters.file_index);
         counters.file_index += 1;
-        tokio::fs::write(dir.join(&name), &data).await?;
-        counters.bytes_done += data.len() as u64;
-        counters.segments_done += 1;
-        flush_progress(manager, id, counters, false);
+        pending.push(PendingFetch {
+            url: trimmed.to_string(),
+            name: name.clone(),
+            range,
+            limit: MAX_SEGMENT,
+            segment: true,
+        });
         output.push_str(&name);
         output.push('\n');
     }
+    let progress = Arc::new(Mutex::new((
+        0u64,
+        0u32,
+        Instant::now() - FLUSH_INTERVAL,
+    )));
+    let stream = futures_util::stream::iter(pending.into_iter().map(|task| {
+        let manager = manager.clone();
+        let dir = dir.clone();
+        let client = client.clone();
+        let cancel = cancel.clone();
+        let id = id.to_string();
+        let progress = progress.clone();
+        async move {
+            let data = fetch_bytes(&client, &task.url, task.range, &cancel, task.limit).await?;
+            tokio::fs::write(dir.join(&task.name), &data).await?;
+            let mut state = progress.lock().unwrap();
+            state.0 += data.len() as u64;
+            if task.segment {
+                state.1 += 1;
+            }
+            if state.2.elapsed() >= FLUSH_INTERVAL {
+                state.2 = Instant::now();
+                let bytes_done = base_bytes + state.0;
+                let segments_done = base_segments + state.1;
+                drop(state);
+                manager.downloads.update(&id, |meta| {
+                    meta.bytes_done = bytes_done;
+                    meta.segments_done = segments_done;
+                    meta.segments_total = total_segments;
+                });
+            }
+            Ok::<(), PluginError>(())
+        }
+    }));
+    let results: Vec<Result<()>> = stream
+        .buffer_unordered(SEGMENT_CONCURRENCY)
+        .collect()
+        .await;
+    for result in results {
+        result?;
+    }
+    let (extra_bytes, extra_segments, _) = *progress.lock().unwrap();
+    counters.bytes_done = base_bytes + extra_bytes;
+    counters.segments_done = base_segments + extra_segments;
     tokio::fs::write(dir.join(out_name), output).await?;
     flush_progress(manager, id, counters, true);
     Ok(())

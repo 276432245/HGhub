@@ -66,6 +66,25 @@ jobs:
       - name: 生成 Android 工程
         run: pnpm tauri android init --ci
 
+      - name: 调整应用身份（与官方版共存）
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          gradle = Path("src-tauri/gen/android/app/build.gradle.kts")
+          text = gradle.read_text(encoding="utf-8")
+          old = 'applicationId = "com.hghub.player"'
+          if old not in text:
+              raise SystemExit("applicationId not found")
+          gradle.write_text(text.replace(old, 'applicationId = "com.hghub.player.plus"', 1), encoding="utf-8")
+          strings = Path("src-tauri/gen/android/app/src/main/res/values/strings.xml")
+          content = strings.read_text(encoding="utf-8")
+          updated = content.replace(">HGhub<", ">HGhub+<")
+          if updated == content:
+              raise SystemExit("app label not found")
+          strings.write_text(updated, encoding="utf-8")
+          print("applicationId=com.hghub.player.plus label=HGhub+")
+          PY
+
       - name: 编译 APK（arm64）
         run: pnpm tauri android build --apk --split-per-abi --target aarch64
 
