@@ -751,24 +751,22 @@ export default function Feed({media, position, active=true, preparing=false, err
                   style={{ background: "linear-gradient(0deg, rgba(8,11,15,.86) 0, rgba(11,14,20,.18) 26%, transparent 48%)" }} />
               )}
 
-              {/* 移动端画面适应与双指缩放复位 */}
-              {isActive && !fs && !clean && !isDesktop && (canToggleFit || zoomed) && (
+              {/* 移动端双指缩放复位与横屏入口 */}
+              {isActive && !fs && !clean && !isDesktop && (zoomed || (canFitLandscape && !vpLandscape)) && (
                 <div
                   className="absolute left-1/2 -translate-x-1/2 z-20 flex items-center gap-2"
                   style={{ top: "64%" }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (zoomed) {
+                  {zoomed && (
+                    <button
+                      type="button"
+                      onClick={() => {
                         resetZoom();
                         if (canFitLandscape) setLandscapeCoverKey(undefined);
-                      } else {
-                        toggleVideoFit();
-                      }
-                    }}
-                    className="hg-chip-strong backdrop-blur-md px-3 h-7 rounded-full text-[11.5px] font-semibold flex items-center gap-1.5 pressable elev-1">
-                    {zoomed ? resetZoomLabel : fitLabel}
-                  </button>
+                      }}
+                      className="hg-chip-strong backdrop-blur-md px-3 h-7 rounded-full text-[11.5px] font-semibold flex items-center gap-1.5 pressable elev-1">
+                      {resetZoomLabel}
+                    </button>
+                  )}
                   {canFitLandscape && !vpLandscape && (
                     <button
                       type="button"
@@ -832,6 +830,14 @@ export default function Feed({media, position, active=true, preparing=false, err
 
       {isDesktop ? <div className={`desktop-dock-panel ${panel ? "is-open" : ""}`}><div className="desktop-dock-inner">{panelContent}</div></div> : <Sheet open={!!panel && active} z="z-[60]" onClose={() => setPanel(null)}><div role="dialog" aria-modal="true" aria-label="播放面板" className="hg-player-sheet flex flex-col">{panelContent}</div></Sheet>}
       </div>
+      {!isDesktop && (holdSpeed || rate !== 1) && (
+        <div
+          role="status"
+          className="absolute left-1/2 -translate-x-1/2 z-50 pointer-events-none text-white text-[12px] font-semibold hg-ov-shadow"
+          style={{ bottom: fs ? "calc(env(safe-area-inset-bottom, 0px) + 76px)" : "calc(var(--sab, 0px) + 64px)" }}>
+          {holdSpeed ? `${effRate}x 倍速中 · 松开恢复` : `${effRate}x 倍速`}
+        </div>
+      )}
       {hint&&<div role="status" className="absolute top-1/3 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-black/70 text-white text-xs pointer-events-none">{hint}</div>}
       {controlsLocked && <PlaybackLock active={active} onUnlock={() => { setControlsLocked(false); wake(); }} />}
     </div>
