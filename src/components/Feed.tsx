@@ -416,7 +416,7 @@ export default function Feed({media, position, active=true, preparing=false, err
     seekFlashTimer.current = window.setTimeout(() => {
       seekFlashTimer.current = null;
       setSeekFlash(null);
-    }, 700) as unknown as number;
+    }, 350) as unknown as number;
   };
 
   const onUp = (e?: React.PointerEvent<HTMLDivElement>, cancelled = false) => {
@@ -865,11 +865,10 @@ export default function Feed({media, position, active=true, preparing=false, err
         <div
           key={seekFlash.serial}
           role="status"
-          className="absolute top-1/2 -translate-y-1/2 z-40 flex items-center gap-1.5 px-4 h-12 rounded-full backdrop-blur-md text-white text-[15px] font-bold pointer-events-none"
-          style={{
-            background: "rgba(20,20,22,.62)",
-            ...(seekFlash.side === "forward" ? { right: "8%" } : { left: "8%" }),
-          }}>
+          className="absolute top-1/2 -translate-y-1/2 z-40 flex items-center gap-1.5 pointer-events-none text-white text-[15px] font-bold hg-ov-shadow"
+          style={seekFlash.side === "forward"
+            ? { right: "max(12px, env(safe-area-inset-right, 0px))" }
+            : { left: "max(12px, env(safe-area-inset-left, 0px))" }}>
           <span>{seekFlash.side === "forward" ? "+5秒" : "-5秒"}</span>
           <span className="flex items-center" style={{ gap: 1 }}>
             {[0, 1].map((i) => (
