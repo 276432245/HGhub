@@ -307,6 +307,19 @@ pub async fn dispatch(
                 )
                 .await?
         }
+        "download.start" => crate::download::start(manager, p).await?,
+        "download.list" => {
+            let base = crate::media::MediaSessions::start(manager).await?;
+            json!(manager.downloads.list(&base))
+        }
+        "download.cancel" => {
+            manager.downloads.cancel(text(p, "id")?);
+            Value::Null
+        }
+        "download.remove" => {
+            manager.downloads.remove(text(p, "id")?)?;
+            Value::Null
+        }
         _ => return Err(PluginError::new("UNSUPPORTED", "未知插件管理操作")),
     };
     Ok(value)

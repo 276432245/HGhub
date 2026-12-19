@@ -34,6 +34,8 @@ static MEDIA_TRANSFERS: once_cell::sync::Lazy<Arc<tokio::sync::Semaphore>> =
     once_cell::sync::Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(6)));
 static IMAGE_TRANSFERS: once_cell::sync::Lazy<Arc<tokio::sync::Semaphore>> =
     once_cell::sync::Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(2)));
+static DOWNLOAD_TRANSFERS: once_cell::sync::Lazy<Arc<tokio::sync::Semaphore>> =
+    once_cell::sync::Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(2)));
 mod prefetch;
 mod preload;
 mod refresh;
@@ -225,6 +227,10 @@ impl MediaSessions {
                     .route(
                         "/hpp/:session/:resource",
                         get(serve_resource).head(serve_resource).options(preflight),
+                    )
+                    .route(
+                        "/downloads/:id/:file",
+                        get(serve_download).head(serve_download).options(preflight),
                     )
                     .with_state(weak);
                 tokio::spawn(async move {
@@ -869,6 +875,10 @@ async fn serve_resource(
             .ok_or_else(|| PluginError::new("NOT_FOUND", "媒体资源不存在"))?;
         let (gate, foreground) = if resource.kind == "image" {
             (&*IMAGE_TRANSFERS, None)
+        } else if !session.playback.load(Ordering::Acquire) {
+            // Download and preload sessions run on their own queue, leaving foreground
+            // playback permits and lookahead caches untouched.
+            (&*DOWNLOAD_TRANSFERS, None)
         } else {
             // Foreground media interrupts idle next-episode preloads and other sessions'
             // prefetches, while preserving the active session's own HLS lookahead cache.
@@ -910,6 +920,131 @@ async fn serve_resource(
             .unwrap()
     }))
 }
+async fn serve_download(
+    State(weak): State<Weak<PluginManager>>,
+    Path((id, file)): Path<(String, String)>,
+    method: Method,
+    headers: HeaderMap,
+) -> Response<Body> {
+    let result: Result<Response<Body>> = async {
+        let manager = weak.upgrade().ok_or_else(PluginError::cancelled)?;
+        let path = manager
+            .downloads
+            .file_path(&id, &file)
+            .ok_or_else(|| PluginError::new("NOT_FOUND", "下载文件不存在"))?;
+        let size = tokio::fs::metadata(&path).await?.len();
+        let (start, end, status) = match download_range(
+            headers.get("range").and_then(|value| value.to_str().ok()),
+            size,
+        ) {
+            Ok(Some((start, end))) => (start, end, StatusCode::PARTIAL_CONTENT),
+            Ok(None) => (0, size.saturating_sub(1), StatusCode::OK),
+            Err(()) => {
+                return Ok(Response::builder()
+                    .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                    .header("content-range", format!("bytes */{size}"))
+                    .body(Body::empty())
+                    .unwrap());
+            }
+        };
+        let content_length = if size == 0 { 0 } else { end - start + 1 };
+        let mut builder = Response::builder()
+            .status(status)
+            .header("content-type", download_content_type(&file))
+            .header("accept-ranges", "bytes")
+            .header("content-length", content_length.to_string());
+        if status == StatusCode::PARTIAL_CONTENT {
+            builder = builder.header("content-range", format!("bytes {start}-{end}/{size}"));
+        }
+        if method == Method::HEAD || content_length == 0 {
+            return Ok(builder.body(Body::empty()).unwrap());
+        }
+        use tokio::io::{AsyncReadExt, AsyncSeekExt};
+        let mut source = tokio::fs::File::open(&path).await?;
+        source.seek(std::io::SeekFrom::Start(start)).await?;
+        let stream = futures_util::stream::unfold(
+            (source, content_length),
+            |(mut source, mut remaining)| async move {
+                if remaining == 0 {
+                    return None;
+                }
+                let mut buffer = vec![0u8; 64 * 1024];
+                let want = remaining.min(buffer.len() as u64) as usize;
+                match source.read(&mut buffer[..want]).await {
+                    Ok(0) => None,
+                    Ok(n) => {
+                        remaining -= n as u64;
+                        buffer.truncate(n);
+                        Some((Ok::<Bytes, std::io::Error>(Bytes::from(buffer)), (source, remaining)))
+                    }
+                    Err(error) => Some((Err(error), (source, 0))),
+                }
+            },
+        );
+        Ok(builder.body(Body::from_stream(stream)).unwrap())
+    }
+    .await;
+    cors(result.unwrap_or_else(|error| {
+        Response::builder()
+            .status(match error.code.as_str() {
+                "NOT_FOUND" => 404,
+                "CANCELLED" => 410,
+                _ => 500,
+            })
+            .header("content-type", "text/plain; charset=utf-8")
+            .body(Body::from(error.message))
+            .unwrap()
+    }))
+}
+
+fn download_range(value: Option<&str>, size: u64) -> std::result::Result<Option<(u64, u64)>, ()> {
+    let Some(raw) = value else { return Ok(None) };
+    if size == 0 {
+        return Err(());
+    }
+    let Some(spec) = raw.strip_prefix("bytes=") else { return Err(()) };
+    if spec.contains(',') {
+        return Err(());
+    }
+    let Some((start, end)) = spec.split_once('-') else { return Err(()) };
+    if start.is_empty() {
+        let suffix: u64 = end.parse().map_err(|_| ())?;
+        if suffix == 0 {
+            return Err(());
+        }
+        return Ok(Some((size.saturating_sub(suffix), size - 1)));
+    }
+    let start: u64 = start.parse().map_err(|_| ())?;
+    let end = if end.is_empty() {
+        size - 1
+    } else {
+        end.parse::<u64>().map_err(|_| ())?.min(size - 1)
+    };
+    if start > end || start >= size {
+        return Err(());
+    }
+    Ok(Some((start, end)))
+}
+
+fn download_content_type(file: &str) -> &'static str {
+    let extension = file
+        .rsplit_once('.')
+        .map(|(_, extension)| extension.to_ascii_lowercase())
+        .unwrap_or_default();
+    match extension.as_str() {
+        "m3u8" => "application/vnd.apple.mpegurl",
+        "ts" => "video/mp2t",
+        "mp4" | "m4s" => "video/mp4",
+        "m4a" => "audio/mp4",
+        "aac" => "audio/aac",
+        "mp3" => "audio/mpeg",
+        "webm" => "video/webm",
+        "mkv" => "video/x-matroska",
+        "vtt" => "text/vtt; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
 async fn proxy(
     manager: &Arc<PluginManager>,
     session: &Arc<Session>,

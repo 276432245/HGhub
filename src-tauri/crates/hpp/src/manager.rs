@@ -97,6 +97,7 @@ pub struct PluginManager {
     pub(crate) resolver_preferences: crate::resolver_preferences::ResolverPreferences,
     pub sessions: crate::media::MediaSessions,
     pub library: crate::library::Library,
+    pub downloads: crate::download::Downloads,
 }
 impl PluginManager {
     pub fn open(root: PathBuf) -> Result<Self> {
@@ -170,6 +171,7 @@ impl PluginManager {
         let resolver_preferences = crate::resolver_preferences::ResolverPreferences::open(
             root.join("resolver-preferences.json"),
         )?;
+        let downloads = crate::download::Downloads::new(root.join("downloads"));
         Ok(Self {
             media_capabilities: Default::default(),
             root,
@@ -187,6 +189,7 @@ impl PluginManager {
             resolver_preferences,
             sessions: Default::default(),
             library,
+            downloads,
         })
     }
     pub fn with_web_login(mut self, provider: Arc<dyn crate::web_login::WebLoginProvider>) -> Self {

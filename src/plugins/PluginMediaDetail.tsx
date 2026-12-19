@@ -82,6 +82,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
   const [media, setMedia] = useState<PreparedMedia | null>(null), [busy, setBusy] = useState(false);
   const [choices, setChoices] = useState<PreparedMedia["choices"] | null>(null);
   const [switching, setSwitching] = useState(false), startedFromSource = useRef(false);
+  const [downloadNote, setDownloadNote] = useState("");
   const selection = useRef(initialPlaybackSelection(plugin.meta.id));
   const attempted = useRef(new Set<string>());
   const sequence = useRef(0), position = useRef(0), refreshed = useRef(false), current = useRef<{ ep: Episode; playlistId?: string } | null>(null);
@@ -423,11 +424,33 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
       return <button key={ep.id} title={ep.lockReason||ep.title||ep.label} className={highlighted===ep.id?"selected":""} aria-label={label} aria-description={status ? watchLabel[status] : undefined} aria-pressed={highlighted===ep.id} disabled={busy||ep.locked||!canPlay} onClick={()=>beginEpisode(ep)}><span>{ep.label??ep.index}</span>{highlighted===ep.id&&<i aria-hidden="true">▮▮▮</i>}{ep.locked&&<small>不可用</small>}<WatchBadge status={status} placement="episode"/></button>;})}</div></section>)}
     {!currentList?.episodes.length && <p className="hg-episode-empty">{detail ? "暂无分集，可尝试其他播放列表" : "正在读取分集…"}</p>}
     {currentList?.next && plugin.methods.includes("media.listEpisodes") && <button className="hg-load-episodes" disabled={busy} onClick={()=>void more()}>加载更多分集</button>}</div>;
+  const startDownload = async () => {
+    const currentPlayback = current.current;
+    const targetEpisode = currentPlayback?.ep || episode;
+    if (!media || !targetEpisode || busy) return;
+    setError(''); setDownloadNote("正在创建下载…");
+    try {
+      const { serverId, ...options } = selection.current;
+      const result = await pluginCommand<{ id: string; existing?: boolean }>("download.start", {
+        id: plugin.meta.id,
+        ...options,
+        args: { mediaId, episodeId: targetEpisode.id, playlistId: currentPlayback?.playlistId ?? (playlist || undefined), serverId },
+        title: detail?.title || entryItem?.title || presentation.title || mediaId,
+        episodeLabel: targetEpisode.label ?? `第 ${targetEpisode.index} 集`,
+        quality: (choices?.resolver || choices?.source)?.streams.find(stream => stream.index === (choices?.resolver || choices?.source)?.streamIndex)?.label,
+      });
+      setDownloadNote(result.existing ? "该集正在下载中，可在“我的 → 下载”查看" : "已开始下载，可在“我的 → 下载”查看");
+    } catch (e) {
+      setDownloadNote("");
+      setError(pluginError(e));
+    }
+  };
   const playbackPanel=<><Notice error={error}/><div className="hpp-playback-options" aria-label="播放选择">{choices && <>
     <PlaybackOptions stage="源" choices={choices.source} disabled={busy} onServer={serverId=>selectPlayback({serverId:serverId||undefined,streamIndex:0,resolverStreamIndex:0})} onStream={streamIndex=>selectPlayback({streamIndex,resolverStreamIndex:0})}/>
     {choices.resolver && <PlaybackOptions stage="解析器" choices={choices.resolver} disabled={busy} onServer={serverId=>selectPlayback({resolverServers:{...selection.current.resolverServers,[choices.resolver!.pluginId]:serverId},resolverStreamIndex:0})} onStream={resolverStreamIndex=>selectPlayback({resolverStreamIndex})}/>}</>}
     <button disabled={busy||!active} onClick={refresh}>刷新播放</button><button disabled={busy||!active} onClick={()=>selectPlayback({serverId:undefined,resolverId:undefined,streamIndex:0,resolverStreamIndex:0,resolverServers:{}})}>使用默认播放选择</button>
     <button disabled={busy||!detail} onClick={()=>setSwitching(true)}>换源</button>
+    <button disabled={busy||!active||!media} onClick={()=>void startDownload()}>下载本集</button>{downloadNote&&<span role="status">{downloadNote}</span>}
     {choices?.resolverRoute && <ResolverChooser key={choices.resolverRoute.host} route={choices.resolverRoute} busy={busy||!active} select={(resolverId,resolverHost)=>{const c=current.current;return c?play(c.ep,"switch",c.playlistId,{...selection.current,resolverId,resolverHost,resolverStreamIndex:0}):Promise.resolve(undefined);}}/>}</div></>;
   const detailPanel=detail?<><div className="legacy-detail-summary">{poster&&<img src={poster} alt=""/>}<div><h2>{detail.title}</h2><p>{plugin.meta.name}</p>{detail.score!==undefined&&<strong>{detail.score.toFixed(1)} 分</strong>}<p>{detail.episodeCount||currentList?.episodes.length||0} 集</p></div></div><h3>简介</h3><p className="hpp-description">{detail.description||"暂无简介"}</p>
     <button onClick={()=>void host.put(plugin.meta.id,detail,{tracking:!entry?.tracking}).catch(e=>setError(pluginError(e)))}>{entry?.tracking?"取消追更":"追更"}</button>
