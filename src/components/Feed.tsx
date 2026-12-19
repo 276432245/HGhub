@@ -6,7 +6,7 @@ import { fmtTime } from "../format";
 import { useStore } from "../store";
 import { PlaybackWindowActions } from "./DesktopChrome";
 import { Sheet } from "./ui";
-import VideoSurface, { type VideoHandle } from "./VideoSurface";
+import VideoSurface, { type VideoHandle, type HlsLevelInfo } from "./VideoSurface";
 import PlayerControls from "./PlayerControls";
 import PlaybackLock from "./PlaybackLock";
 import { registerBackHandler } from "../back";
@@ -50,6 +50,8 @@ export default function Feed({media, position, active=true, preparing=false, err
   const [hint,setHint]=useState("");
   const [seekFlash, setSeekFlash] = useState<{ side: "back" | "forward"; serial: number } | null>(null);
   const seekFlashTimer = useRef<number | null>(null);
+  const [hlsLevels, setHlsLevels] = useState<HlsLevelInfo[]>([]);
+  const [hlsLevel, setHlsLevel] = useState(-1);
   const toast=(message:string,_kind?:string)=>setHint(message);
   useEffect(()=>{if(!hint)return;const t=window.setTimeout(()=>setHint(""),2200);return()=>window.clearTimeout(t);},[hint]);
   const [subtitle,setSubtitle]=useState(-1);
@@ -225,7 +227,7 @@ export default function Feed({media, position, active=true, preparing=false, err
   const go=(delta:number)=>{ if(!active || controlsLocked || panel) return; if(preview) delta>0 ? onNext?.() : onPrevious?.(); else delta>0 ? onNextEpisode?.() : onPreviousEpisode?.(); };
   const onTimeTick=(t:number)=>{ if(!barScrub.current)setTime(t); onPosition(t,videoRef.current?.el()?.duration); };
   const onDurationTick=(d:number)=>setDuration(d);
-  useEffect(()=>{setTime(position);setDuration(0);setErr("");setZoom({scale:1,x:0,y:0,gesturing:false});setSeekFlash(null);},[playKey]);
+  useEffect(()=>{setTime(position);setDuration(0);setErr("");setZoom({scale:1,x:0,y:0,gesturing:false});setSeekFlash(null);setHlsLevels([]);setHlsLevel(-1);},[playKey]);
   useEffect(() => () => { if (seekFlashTimer.current) window.clearTimeout(seekFlashTimer.current); }, []);
   useEffect(()=>()=>{clearTapTimer();if(activeRef.current){store.setClean(false);store.setFs(false);}},[]);
   useEffect(()=>{videoRef.current?.rate(effRate);},[effRate,playKey]);
@@ -250,6 +252,37 @@ export default function Feed({media, position, active=true, preparing=false, err
     };window.addEventListener("keydown",key);return()=>window.removeEventListener("keydown",key);
   },[active,controlsLocked,panel,time,onNext,onPrevious,fs,preview,onNextEpisode,onPreviousEpisode,wake]);
   const showDetails = () => { if (!isDesktop && fs) { setPanel('detail'); return; } setPanel(null); if (onOpenDetail) onOpenDetail(); else setPanel("detail"); };
+  const sortedHlsLevels = [...hlsLevels].sort((a, b) => b.height - a.height || b.bitrate - a.bitrate);
+  const hlsHeightCounts = new Map<number, number>();
+  for (const level of hlsLevels) hlsHeightCounts.set(level.height, (hlsHeightCounts.get(level.height) ?? 0) + 1);
+  const hlsLevelLabel = (level: HlsLevelInfo) => {
+    const height = level.height > 0 ? `${level.height}P` : (level.name || "清晰度");
+    const bitrate = level.bitrate > 0 ? `${(level.bitrate / 1_000_000).toFixed(1)}Mbps` : "";
+    return (level.height === 0 || (hlsHeightCounts.get(level.height) ?? 0) > 1) && bitrate ? `${height} · ${bitrate}` : height;
+  };
+  const applyHlsLevel = (index: number) => {
+    setHlsLevel(index);
+    videoRef.current?.setLevel(index);
+    const height = hlsLevels.find(level => level.index === index)?.height ?? 0;
+    try { localStorage.setItem("hpp.hls.height", String(height)); } catch { /* ignore */ }
+  };
+  const handleHlsLevels = (levels: HlsLevelInfo[]) => {
+    if (levels.length <= 1) {
+      setHlsLevels([]);
+      setHlsLevel(-1);
+      return;
+    }
+    setHlsLevels(levels);
+    let saved = 0;
+    try { saved = Number(localStorage.getItem("hpp.hls.height") || "0"); } catch { saved = 0; }
+    const match = saved > 0 ? levels.filter(level => level.height === saved).sort((a, b) => b.bitrate - a.bitrate)[0] : undefined;
+    if (match) {
+      setHlsLevel(match.index);
+      window.setTimeout(() => videoRef.current?.setLevel(match.index), 0);
+    } else {
+      setHlsLevel(-1);
+    }
+  };
   const panelContent=panel && <><header className="legacy-panel-heading"><h2>{{detail:"作品详情",episodes:"选集",comments:"评论",playback:"画质与线路",more:"更多播放选项"}[panel]}</h2><button aria-label="关闭面板" onClick={()=>setPanel(null)}><IClose size={18}/></button></header><div className="legacy-panel-body">
     {panel === "more" ? <div className="hg-more-menu">
       <div className="hg-more-shortcuts">
@@ -259,6 +292,7 @@ export default function Feed({media, position, active=true, preparing=false, err
         {panels.comments && <button onClick={()=>setPanel("comments")}><ICommentF size={22}/>评论</button>}
       </div>
       <label>播放速度<select aria-label="播放速度" value={rate} onChange={e=>setRate(Number(e.target.value))}>{[.5,.75,1,1.25,1.5,2].map(v=><option key={v} value={v}>{v}×{v===1?" · 正常":""}</option>)}</select></label>
+      {hlsLevels.length > 1 && <label>清晰度<select aria-label="清晰度" value={hlsLevel} onChange={e=>applyHlsLevel(Number(e.target.value))}><option value={-1}>自动</option>{sortedHlsLevels.map(level=><option key={level.index} value={level.index}>{hlsLevelLabel(level)}</option>)}</select></label>}
       <label>音量<input aria-label="音量" type="range" min="0" max="1" step=".01" value={muted?0:volume} onChange={e=>{setMuted(false);setVolume(Number(e.target.value));}}/></label>
       <button onClick={()=>{setPanel(null);void togglePip();}}><IPip size={19}/>画中画</button>
       <button onClick={()=>{setPanel(null);lockControls();}}><ILockF size={18}/>锁定播放控制</button>
@@ -641,6 +675,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                       onEnded={onEnded} onBuffered={setBuffered}
                       onBuffer={onBuffer}
                       onError={() => { setErr("播放失败"); onFailure(); }}
+                      onHlsLevels={handleHlsLevels}
                     />
                   </div>
 

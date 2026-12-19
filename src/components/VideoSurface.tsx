@@ -5,11 +5,15 @@ import { hlsPlaybackPath } from '../plugins/mediaCapabilities';
 import { playbackTiming } from '../plugins/playbackTiming';
 import { pluginCommand, type PreparedMedia } from "../plugins/client";
 
+export interface HlsLevelInfo {
+  index: number; height: number; bitrate: number; name?: string;
+}
 export interface VideoHandle {
   el: () => HTMLVideoElement | null;
   play: () => void; pause: () => void; toggle: () => void;
   seek: (time: number, source?: string) => void;
   rate: (rate: number) => void; mute: (muted: boolean) => void; volume: (volume: number) => void;
+  setLevel: (index: number) => void;
 }
 interface Props {
   media: PreparedMedia; position: number; active: boolean; autoPlay?: boolean;
@@ -20,6 +24,7 @@ interface Props {
   onBuffer?: (seconds: number) => void;
   onPlaying: () => void; onPause: () => void; onWaiting: () => void;
   onEnded?: () => void; onError: () => void;
+  onHlsLevels?: (levels: HlsLevelInfo[]) => void;
 }
 
 /** Same surface/handle as the original player, loading only host-prepared media URLs. */
@@ -81,6 +86,7 @@ export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwa
     toggle:()=>{const v=ref.current;if(v?.paused)play();else pause();},
     seek:(t)=>{const v=ref.current;if(!v || !Number.isFinite(t) || !Number.isFinite(v.duration))return;const target=Math.max(0,Math.min(v.duration-.15,t));resumeHlsLoad(target);v.currentTime=target;latest.current.onTime(target);},
     rate:r=>{if(ref.current)ref.current.playbackRate=r;},mute:m=>{if(ref.current)ref.current.muted=m;},volume:n=>{if(ref.current)ref.current.volume=n;},
+    setLevel:(index)=>{const engine=hls.current;if(!engine)return;if(index<0)engine.currentLevel=-1;else if(index<engine.levels.length)engine.currentLevel=index;},
   }),[]);
   useEffect(()=>{
     const v=ref.current!;let disposed=false,failed=false,resume=false;
@@ -124,7 +130,7 @@ export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwa
       hlsState.current={url:p.media.url,manifestParsed:false,manifestLoading:shouldLoad,stopped:!shouldLoad};
       engine.attachMedia(v);
       if(shouldLoad)engine.loadSource(p.media.url);
-      engine.on(Hls.Events.MANIFEST_PARSED,()=>{if(hlsState.current){hlsState.current.manifestParsed=true;hlsState.current.manifestLoading=false;}});
+      engine.on(Hls.Events.MANIFEST_PARSED,(_,data)=>{if(hlsState.current){hlsState.current.manifestParsed=true;hlsState.current.manifestLoading=false;}const levels=(data.levels||[]).map((level,index)=>({index,height:Number(level.height)||0,bitrate:Number(level.bitrate)||0,name:typeof level.name==="string"?level.name:undefined}));latest.current.onHlsLevels?.(levels);});
       engine.on(Hls.Events.ERROR,(_,data)=>{if(data.fatal){if(hlsState.current){hlsState.current.stopped=true;hlsState.current.manifestLoading=false;}fail();}});
     }else v.src=p.media.url;
     playbackTiming(p.media.sessionId,'media-load');
