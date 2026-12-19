@@ -744,6 +744,41 @@ export default function Feed({media, position, active=true, preparing=false, err
                       </div>
                     </>
                   )}
+                  {!isDesktop && (holdSpeed || rate !== 1) && (
+                    <div
+                      role="status"
+                      className="absolute left-1/2 -translate-x-1/2 z-50 pointer-events-none text-white text-[12px] font-semibold hg-ov-shadow"
+                      style={{ bottom: fs
+                        ? "max(calc(env(safe-area-inset-bottom, 0px) + 12px), calc(env(safe-area-inset-bottom, 0px) + 76px - 10%))"
+                        : "max(calc(env(safe-area-inset-bottom, 0px) + 12px), calc(var(--sab, 0px) + 64px - 10%))" }}>
+                      {holdSpeed ? `${effRate}x 倍速中 · 松开恢复` : `${effRate}x 倍速`}
+                    </div>
+                  )}
+                  {seekFlash && (
+                    <div
+                      key={seekFlash.serial}
+                      role="status"
+                      className="absolute top-1/2 -translate-y-1/2 z-40 flex items-center gap-1.5 pointer-events-none text-white text-[15px] font-bold hg-ov-shadow"
+                      style={seekFlash.side === "forward"
+                        ? { right: "max(12px, env(safe-area-inset-right, 0px))" }
+                        : { left: "max(12px, env(safe-area-inset-left, 0px))" }}>
+                      {seekFlash.side === "back" && (
+                        <span className="flex items-center" style={{ gap: 1 }}>
+                          {[0, 1].map((i) => (
+                            <IPlayF key={i} size={11} style={{ transform: "scaleX(-1)" }} />
+                          ))}
+                        </span>
+                      )}
+                      <span>{seekFlash.side === "forward" ? "+5秒" : "-5秒"}</span>
+                      {seekFlash.side === "forward" && (
+                        <span className="flex items-center" style={{ gap: 1 }}>
+                          {[0, 1].map((i) => (
+                            <IPlayF key={i} size={11} />
+                          ))}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="absolute inset-0">
@@ -851,32 +886,6 @@ export default function Feed({media, position, active=true, preparing=false, err
 
       {isDesktop ? <div className={`desktop-dock-panel ${panel ? "is-open" : ""}`}><div className="desktop-dock-inner">{panelContent}</div></div> : <Sheet open={!!panel && active} z="z-[60]" onClose={() => setPanel(null)}><div role="dialog" aria-modal="true" aria-label="播放面板" className="hg-player-sheet flex flex-col">{panelContent}</div></Sheet>}
       </div>
-      {!isDesktop && (holdSpeed || rate !== 1) && (
-        <div
-          role="status"
-          className="absolute left-1/2 -translate-x-1/2 z-50 pointer-events-none text-white text-[12px] font-semibold hg-ov-shadow"
-          style={{ bottom: fs
-            ? "max(calc(env(safe-area-inset-bottom, 0px) + 12px), calc(env(safe-area-inset-bottom, 0px) + 76px - 10%))"
-            : "max(calc(env(safe-area-inset-bottom, 0px) + 12px), calc(var(--sab, 0px) + 64px - 10%))" }}>
-          {holdSpeed ? `${effRate}x 倍速中 · 松开恢复` : `${effRate}x 倍速`}
-        </div>
-      )}
-      {seekFlash && (
-        <div
-          key={seekFlash.serial}
-          role="status"
-          className="absolute top-1/2 -translate-y-1/2 z-40 flex items-center gap-1.5 pointer-events-none text-white text-[15px] font-bold hg-ov-shadow"
-          style={seekFlash.side === "forward"
-            ? { right: "max(12px, env(safe-area-inset-right, 0px))" }
-            : { left: "max(12px, env(safe-area-inset-left, 0px))" }}>
-          <span>{seekFlash.side === "forward" ? "+5秒" : "-5秒"}</span>
-          <span className="flex items-center" style={{ gap: 1 }}>
-            {[0, 1].map((i) => (
-              <IPlayF key={i} size={11} style={seekFlash.side === "back" ? { transform: "scaleX(-1)" } : undefined} />
-            ))}
-          </span>
-        </div>
-      )}
       {hint&&<div role="status" className="absolute top-1/3 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-black/70 text-white text-xs pointer-events-none">{hint}</div>}
       {controlsLocked && <PlaybackLock active={active} onUnlock={() => { setControlsLocked(false); wake(); }} />}
     </div>
