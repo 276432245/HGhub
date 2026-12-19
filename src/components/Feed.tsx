@@ -48,6 +48,8 @@ export default function Feed({media, position, active=true, preparing=false, err
   const lastWheel=useRef(0);
   const playKey=media ? `${media.sessionId}:${media.version}` : "pending", playUrl=media?.url;
   const [hint,setHint]=useState("");
+  const [seekFlash, setSeekFlash] = useState<{ side: "back" | "forward"; serial: number } | null>(null);
+  const seekFlashTimer = useRef<number | null>(null);
   const toast=(message:string,_kind?:string)=>setHint(message);
   useEffect(()=>{if(!hint)return;const t=window.setTimeout(()=>setHint(""),2200);return()=>window.clearTimeout(t);},[hint]);
   const [subtitle,setSubtitle]=useState(-1);
@@ -223,7 +225,8 @@ export default function Feed({media, position, active=true, preparing=false, err
   const go=(delta:number)=>{ if(!active || controlsLocked || panel) return; if(preview) delta>0 ? onNext?.() : onPrevious?.(); else delta>0 ? onNextEpisode?.() : onPreviousEpisode?.(); };
   const onTimeTick=(t:number)=>{ if(!barScrub.current)setTime(t); onPosition(t,videoRef.current?.el()?.duration); };
   const onDurationTick=(d:number)=>setDuration(d);
-  useEffect(()=>{setTime(position);setDuration(0);setErr("");setZoom({scale:1,x:0,y:0,gesturing:false});},[playKey]);
+  useEffect(()=>{setTime(position);setDuration(0);setErr("");setZoom({scale:1,x:0,y:0,gesturing:false});setSeekFlash(null);},[playKey]);
+  useEffect(() => () => { if (seekFlashTimer.current) window.clearTimeout(seekFlashTimer.current); }, []);
   useEffect(()=>()=>{clearTapTimer();if(activeRef.current){store.setClean(false);store.setFs(false);}},[]);
   useEffect(()=>{videoRef.current?.rate(effRate);},[effRate,playKey]);
   useEffect(()=>{if(!panel || !active)return;return registerBackHandler(()=>{setPanel(null);return true;},10);},[panel,active]);
@@ -259,7 +262,7 @@ export default function Feed({media, position, active=true, preparing=false, err
       <label>音量<input aria-label="音量" type="range" min="0" max="1" step=".01" value={muted?0:volume} onChange={e=>{setMuted(false);setVolume(Number(e.target.value));}}/></label>
       <button onClick={()=>{setPanel(null);void togglePip();}}><IPip size={19}/>画中画</button>
       <button onClick={()=>{setPanel(null);lockControls();}}><ILockF size={18}/>锁定播放控制</button>
-      <details><summary>操作说明</summary><p>{isDesktop ? "空格 播放/暂停 · ← → 快退/快进 · M 静音 · F 全屏 · E 选集" : "单击显示/隐藏控制 · 双击播放/暂停 · 横滑调整进度 · 长按临时倍速 · 双指缩放画面"}</p></details>
+      <details><summary>操作说明</summary><p>{isDesktop ? "空格 播放/暂停 · ← → 快退/快进 · M 静音 · F 全屏 · E 选集" : "单击显示/隐藏控制 · 双击左右快退/快进 5 秒 · 双击中间播放/暂停 · 横滑调整进度 · 长按临时倍速 · 双指缩放画面"}</p></details>
       {onBack&&<button onClick={onBack}><IBack size={19}/>退出播放</button>}
     </div> : panels[panel]}
     {panel==="playback"&&media?.playback.subtitles?.some(t=>t.format==="vtt")&&<label className="flex flex-col gap-2 mt-4">字幕<select aria-label="字幕" value={subtitle} onChange={e=>{const n=Number(e.target.value);setSubtitle(n);const v=videoRef.current?.el();if(v)Array.from(v.textTracks).forEach((t,i)=>{t.mode=i===n?"showing":"disabled";});}}><option value={-1}>字幕关闭</option>{media.playback.subtitles.filter(t=>t.format==="vtt").map((t,i)=><option key={t.url} value={i}>{t.label||t.language||`字幕 ${i+1}`}</option>)}</select></label>}
@@ -401,6 +404,21 @@ export default function Feed({media, position, active=true, preparing=false, err
     }
   };
 
+  const seekAndFlash = (side: "back" | "forward") => {
+    const video = videoRef.current?.el();
+    const total = video && Number.isFinite(video.duration) && video.duration > 0 ? video.duration : duration;
+    if (!total || !Number.isFinite(total)) return;
+    const target = Math.max(0, Math.min(Math.max(0, total - 0.15), time + (side === "back" ? -5 : 5)));
+    videoRef.current?.seek(target, "double_tap");
+    setTime(target);
+    if (seekFlashTimer.current) window.clearTimeout(seekFlashTimer.current);
+    setSeekFlash({ side, serial: Date.now() });
+    seekFlashTimer.current = window.setTimeout(() => {
+      seekFlashTimer.current = null;
+      setSeekFlash(null);
+    }, 700) as unknown as number;
+  };
+
   const onUp = (e?: React.PointerEvent<HTMLDivElement>, cancelled = false) => {
     if (pinchRef.current) return;
     const g = gesture.current;
@@ -437,10 +455,13 @@ export default function Feed({media, position, active=true, preparing=false, err
     if (Date.now() - g.t < 260 && moveDist < 16) {
       const now = Date.now();
       if (now - lastTapRef.current.time < 280) {
-        // 双击屏幕：切换暂停 / 播放
         clearTapTimer();
         lastTapRef.current.time = 0;
-        videoRef.current?.toggle();
+        const rect = boxRef.current?.getBoundingClientRect();
+        const ratio = rect && rect.width > 0 && e ? (e.clientX - rect.left) / rect.width : 0.5;
+        if (ratio <= 0.4) seekAndFlash("back");
+        else if (ratio >= 0.6) seekAndFlash("forward");
+        else videoRef.current?.toggle();
       } else {
         // 单击屏幕：切换清屏模式（消除或恢复所有界面控件，只显示视频内容）
         lastTapRef.current.time = now;
@@ -834,8 +855,27 @@ export default function Feed({media, position, active=true, preparing=false, err
         <div
           role="status"
           className="absolute left-1/2 -translate-x-1/2 z-50 pointer-events-none text-white text-[12px] font-semibold hg-ov-shadow"
-          style={{ bottom: fs ? "calc(env(safe-area-inset-bottom, 0px) + 76px)" : "calc(var(--sab, 0px) + 64px)" }}>
+          style={{ bottom: fs
+            ? "max(calc(env(safe-area-inset-bottom, 0px) + 12px), calc(env(safe-area-inset-bottom, 0px) + 76px - 10%))"
+            : "max(calc(env(safe-area-inset-bottom, 0px) + 12px), calc(var(--sab, 0px) + 64px - 10%))" }}>
           {holdSpeed ? `${effRate}x 倍速中 · 松开恢复` : `${effRate}x 倍速`}
+        </div>
+      )}
+      {seekFlash && (
+        <div
+          key={seekFlash.serial}
+          role="status"
+          className="absolute top-1/2 -translate-y-1/2 z-40 flex items-center gap-1.5 px-4 h-12 rounded-full backdrop-blur-md text-white text-[15px] font-bold pointer-events-none"
+          style={{
+            background: "rgba(20,20,22,.62)",
+            ...(seekFlash.side === "forward" ? { right: "8%" } : { left: "8%" }),
+          }}>
+          <span>{seekFlash.side === "forward" ? "+5秒" : "-5秒"}</span>
+          <span className="flex items-center" style={{ gap: 1 }}>
+            {[0, 1].map((i) => (
+              <IPlayF key={i} size={11} style={seekFlash.side === "back" ? { transform: "scaleX(-1)" } : undefined} />
+            ))}
+          </span>
         </div>
       )}
       {hint&&<div role="status" className="absolute top-1/3 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-black/70 text-white text-xs pointer-events-none">{hint}</div>}
